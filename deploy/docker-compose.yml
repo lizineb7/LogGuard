@@ -1,0 +1,37 @@
+name: loguard
+
+# Shared infrastructure only. Each student adds the services of their own half
+# (see section 16.2 of the guide): one block per service, merge small changes often.
+services:
+  postgres:            # Student B
+    image: postgres:${POSTGRES_TAG}
+    environment: { POSTGRES_DB: loguard, POSTGRES_USER: loguard, POSTGRES_PASSWORD: loguard }
+    volumes: [pgdata:/var/lib/postgresql/data]
+    ports: ["5432:5432"]
+    healthcheck: { test: ["CMD-SHELL", "pg_isready -U loguard"], interval: 5s, retries: 10 }
+
+  mailhog:             # Student B
+    image: mailhog/mailhog:${MAILHOG_TAG}
+    ports: ["8025:8025"]
+
+  elasticsearch:       # Student A
+    image: docker.elastic.co/elasticsearch/elasticsearch:${ES_TAG}
+    environment:
+      - discovery.type=single-node
+      - xpack.security.enabled=false
+      - ES_JAVA_OPTS=-Xms512m -Xmx512m
+    volumes: [esdata:/usr/share/elasticsearch/data]
+    ports: ["9200:9200"]
+    healthcheck: { test: ["CMD-SHELL", "curl -sf http://localhost:9200 >/dev/null"], interval: 10s, retries: 20 }
+
+  grafana:             # Student A
+    image: grafana/grafana:${GRAFANA_TAG}
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_SECURITY_ALLOW_EMBEDDING: "true"
+    volumes: ["./grafana/provisioning:/etc/grafana/provisioning"]
+    ports: ["3000:3000"]
+    depends_on: [elasticsearch]
+
+volumes: { pgdata: {}, esdata: {} }
