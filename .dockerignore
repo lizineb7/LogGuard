@@ -1,0 +1,6 @@
+# Files Docker does not copy into the build (faster builds, no stale local builds inside images)
+**/target
+.git
+.idea
+.vscode
+*.iml
