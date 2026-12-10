@@ -1,0 +1,36 @@
+{
+  "index_patterns": ["logs-*"],
+  "template": {
+    "settings": {
+      "number_of_shards": 1,
+      "number_of_replicas": 0
+    },
+    "mappings": {
+      "dynamic_templates": [
+        {
+          "extra_strings_as_keyword": {
+            "path_match": "extra.*",
+            "match_mapping_type": "string",
+            "mapping": { "type": "keyword", "ignore_above": 1024 }
+          }
+        }
+      ],
+      "properties": {
+        "ts":        { "type": "date" },
+        "service":   { "type": "keyword" },
+        "level":     { "type": "keyword" },
+        "event":     { "type": "keyword" },
+        "ip":        { "type": "keyword" },
+        "user":      { "type": "keyword" },
+        "method":    { "type": "keyword" },
+        "path":      { "type": "keyword" },
+        "reason":    { "type": "keyword" },
+        "latencyMs": { "type": "long" },
+        "status":    { "type": "integer" },
+        "message":   { "type": "text" },
+        "raw":       { "type": "text" },
+        "extra":     { "type": "object", "dynamic": true }
+      }
+    }
+  }
+}

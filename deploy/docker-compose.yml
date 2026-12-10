@@ -1,7 +1,15 @@
 name: loguard
 
-# Shared infrastructure only. Each student adds the services of their own half
-# (see section 16.2 of the guide): one block per service, merge small changes often.
+# Each student adds the services of their own half (see section 16.2 of the guide):
+# one block per service, merge small changes often.
+
+# Health check shared by the simulated services: GET /health must answer "OK" (HealthServlet in common).
+# Plain bash, because the WildFly image may not contain curl.
+x-sim-health: &sim-health
+  test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8080 && printf 'GET /health HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q OK <&3"]
+  interval: 10s
+  retries: 30
+
 services:
   postgres:            # Student B
     image: postgres:${POSTGRES_TAG}
@@ -33,5 +41,57 @@ services:
     volumes: ["./grafana/provisioning:/etc/grafana/provisioning"]
     ports: ["3000:3000"]
     depends_on: [elasticsearch]
+
+  loguard:             # Student A: the platform (ingestion.war + ROOT.war on one WildFly, full profile)
+    build:
+      context: ..
+      dockerfile: deploy/docker/platform.Dockerfile
+      args: { WILDFLY_TAG: "${WILDFLY_TAG}" }
+    environment:
+      JAVA_OPTS: "-Xms128m -Xmx512m -Djava.net.preferIPv4Stack=true"
+      ES_URL: http://elasticsearch:9200
+      # Later (Student B): DB_HOST, ALERT_EMAIL_TO, plus depends_on postgres / mailhog
+    ports: ["8080:8080", "5514:5514/udp"]
+    depends_on:
+      elasticsearch: { condition: service_healthy }
+    healthcheck: { test: ["CMD-SHELL", "bash -c '</dev/tcp/127.0.0.1/8080'"], interval: 10s, retries: 30 }
+
+  auth-service:        # Student A: simulated login backend, ships its logs by syslog/UDP
+    build:
+      context: ..
+      dockerfile: deploy/docker/sim-service.Dockerfile
+      args: { WILDFLY_TAG: "${WILDFLY_TAG}", MODULE: simulated-services/auth-service }
+    environment:
+      SERVICE_NAME: auth-service
+      LOG_TRANSPORT: udp
+      INGESTION_HOST: loguard
+      INGESTION_UDP_PORT: "5514"
+    ports: ["8082:8080"]
+    depends_on: [loguard]
+    healthcheck: *sim-health
+
+  api-service:         # Student A: simulated order API, ships its logs as JSON over HTTP
+    build:
+      context: ..
+      dockerfile: deploy/docker/sim-service.Dockerfile
+      args: { WILDFLY_TAG: "${WILDFLY_TAG}", MODULE: simulated-services/api-service }
+    environment:
+      SERVICE_NAME: api-service
+      LOG_TRANSPORT: http
+      INGESTION_HTTP_URL: http://loguard:8080/ingestion/logs
+    ports: ["8083:8080"]
+    depends_on: [loguard]
+    healthcheck: *sim-health
+
+  simulator:           # Student A: runs the "normal" scenario forever (other scenarios: docker compose run)
+    build: { context: .., dockerfile: simulator/Dockerfile }
+    command: ["normal"]
+    environment:
+      AUTH_URL: http://auth-service:8080
+      API_URL: http://api-service:8080
+      WEB_URL: ""      # web-service arrives on Day 4: then set http://web-service:8080
+    depends_on:
+      auth-service: { condition: service_healthy }
+      api-service: { condition: service_healthy }
 
 volumes: { pgdata: {}, esdata: {} }

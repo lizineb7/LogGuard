@@ -1,0 +1,16 @@
+# WildFly configuration as code, run at image build time by platform.Dockerfile.
+# It edits standalone-full.xml through an embedded (offline) server, so nothing is configured by hand.
+# Each student edits only their own section, to avoid merge conflicts.
+
+# ---- Student B: PostgreSQL driver module (must stay BEFORE embed-server) ----
+# module add --name=org.postgresql --resources=/tmp/postgresql.jar --dependencies=jakarta.api,jakarta.transaction.api
+
+embed-server --server-config=standalone-full.xml --std-out=echo
+
+# ---- Student A: JMS queue "logs" (ingestion.war produces, the LogConsumer MDB in ROOT.war consumes) ----
+# durable=true: messages survive a broker restart (stored in the Artemis journal).
+/subsystem=messaging-activemq/server=default/jms-queue=logs:add(entries=["java:/jms/queue/logs"], durable=true)
+
+# ---- Student B: datasource LogGuardDS + mail session pointed at MailHog ----
+
+stop-embedded-server
