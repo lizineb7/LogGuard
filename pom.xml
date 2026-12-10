@@ -40,6 +40,19 @@
         <version>5.10.2</version>
         <scope>test</scope>
       </dependency>
+      <!-- JSON-B / JSON-P implementations for unit tests only (WildFly provides them at runtime) -->
+      <dependency>
+        <groupId>org.eclipse</groupId>
+        <artifactId>yasson</artifactId>
+        <version>3.0.4</version>
+        <scope>test</scope>
+      </dependency>
+      <dependency>
+        <groupId>org.eclipse.parsson</groupId>
+        <artifactId>parsson</artifactId>
+        <version>1.1.7</version>
+        <scope>test</scope>
+      </dependency>
     </dependencies>
   </dependencyManagement>
 

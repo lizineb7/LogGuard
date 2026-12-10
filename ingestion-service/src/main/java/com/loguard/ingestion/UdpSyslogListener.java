@@ -36,6 +36,7 @@ public class UdpSyslogListener {
 
     private static final Logger LOG = Logger.getLogger(UdpSyslogListener.class.getName());
     private static final int MAX_DATAGRAM = 8192;
+    private static final LogParser PARSER = new LogParser();   // no state: one instance is thread-safe
 
     @Resource
     ManagedExecutorService executor;
@@ -84,7 +85,7 @@ public class UdpSyslogListener {
     }
 
     private void handle(String line) {
-        Optional<LogEvent> event = LogParser.parse(line);
+        Optional<LogEvent> event = PARSER.parse(line);
         if (event.isPresent()) {
             stats.parsed();
             producer.send(event.get());
