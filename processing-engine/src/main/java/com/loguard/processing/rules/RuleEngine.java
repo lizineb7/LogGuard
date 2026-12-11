@@ -1,8 +1,7 @@
 package com.loguard.processing.rules;
 
 import com.loguard.common.LogEvent;
-import com.loguard.processing.entity.Alert;
-import com.loguard.processing.entity.AlertStatus;
+import com.loguard.processing.alert.AlertService;
 import com.loguard.processing.entity.Rule;
 import com.loguard.processing.entity.RuleType;
 import jakarta.annotation.PostConstruct;
@@ -10,6 +9,9 @@ import jakarta.ejb.Lock;
 import jakarta.ejb.LockType;
 import jakarta.ejb.Schedule;
 import jakarta.ejb.Singleton;
+import jakarta.ejb.TransactionAttribute;
+import jakarta.ejb.TransactionAttributeType;
+import jakarta.inject.Inject;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 
@@ -24,8 +26,17 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
-/* Receives every event from the queue consumer (MDB). */
+/*
+ * Receives every event from the queue consumer (MDB).
+ *
+ * NOT_SUPPORTED: the engine does not run inside the MDB's transaction (it is suspended while process()
+ * runs). Reading the rules works without a transaction, and a database error here can no longer mark the
+ * MDB's transaction for rollback. Alerts are saved by AlertService in their own transaction.
+ * process() never throws: a failure is logged and the log message is still acknowledged
+ * (otherwise JMS would redeliver it and it would be indexed again in Elasticsearch).
+ */
 @Singleton
+@TransactionAttribute(TransactionAttributeType.NOT_SUPPORTED)
 public class RuleEngine {
 
     private static final Logger LOG = Logger.getLogger(RuleEngine.class.getName());
@@ -33,6 +44,9 @@ public class RuleEngine {
 
     @PersistenceContext(unitName = "loguardPU")
     EntityManager em;
+
+    @Inject
+    AlertService alerts;
 
     private final WindowStore windows = new WindowStore();
     private final Map<RuleType, Detector> detectors = new EnumMap<>(RuleType.class);
@@ -56,6 +70,14 @@ public class RuleEngine {
         if (event == null) {
             return;
         }
+        try {
+            evaluate(event);
+        } catch (RuntimeException e) {
+            LOG.log(Level.WARNING, "Rule evaluation failed for " + event, e);
+        }
+    }
+
+    private void evaluate(LogEvent event) {
         refreshRulesIfNeeded(false);
 
         Instant eventTime = event.getTimestamp() != null ? event.getTimestamp() : Instant.now();
@@ -86,30 +108,13 @@ public class RuleEngine {
                 }
             }
 
-            persistAlert(rule, candidate, eventTime);
-            lastAlertAt.put(cooldownKey, eventTime);
+            try {
+                alerts.create(rule, candidate, eventTime);   // own transaction (REQUIRES_NEW)
+                lastAlertAt.put(cooldownKey, eventTime);      // cooldown only once really saved
+            } catch (RuntimeException e) {
+                LOG.log(Level.WARNING, "Could not save alert '" + candidate.title() + "', will retry on the next event", e);
+            }
         }
-    }
-
-    private void persistAlert(Rule rule, AlertCandidate candidate, Instant eventTime) {
-        Alert alert = new Alert();
-        alert.setRule(rule);
-        alert.setSeverity(candidate.severity());
-        alert.setStatus(AlertStatus.OPEN);
-        alert.setTitle(candidate.title());
-        alert.setDetails(candidate.details());
-        alert.setSourceIp(candidate.sourceIp());
-        alert.setUsername(candidate.username());
-        alert.setService(candidate.service());
-        alert.setEventCount(candidate.eventCount());
-        alert.setWindowStart(candidate.windowStart());
-        alert.setWindowEnd(candidate.windowEnd());
-        alert.setCreatedAt(eventTime);
-        alert.setLastSeen(eventTime);
-
-        em.persist(alert);
-        LOG.info(() -> "Alert persisted [" + candidate.ruleType() + "]: " + candidate.title()
-                + " (count=" + candidate.eventCount() + ")");
     }
 
     private void refreshRulesIfNeeded(boolean force) {
