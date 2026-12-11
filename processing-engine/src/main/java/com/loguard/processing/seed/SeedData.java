@@ -40,7 +40,7 @@ public class SeedData {
         seedRule(RuleType.LATENCY_SPIKE, "Latency spike", 1000, 60, 180, Severity.MEDIUM,
                 "Average latency of a service above 1000 ms over 60 seconds");
         seedRule(RuleType.SUSPICIOUS_LOGIN, "Suspicious login", 3, 300, 300, Severity.CRITICAL,
-                "Successful login right after failures, or from 3 or more IPs within 5 minutes");
+                "Successful login from an IP that had 3 or more failed logins within 5 minutes");
 
         seedUser("admin", envOr("ADMIN_PASSWORD", "admin123"), Role.ADMIN);
         seedUser("analyst", envOr("ANALYST_PASSWORD", "analyst123"), Role.ANALYST);
