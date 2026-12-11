@@ -50,10 +50,13 @@ services:
     environment:
       JAVA_OPTS: "-Xms128m -Xmx512m -Djava.net.preferIPv4Stack=true"
       ES_URL: http://elasticsearch:9200
-      # Later (Student B): DB_HOST, ALERT_EMAIL_TO, plus depends_on postgres / mailhog
+      DB_HOST: postgres
+      ALERT_EMAIL_TO: soc@loguard.local
     ports: ["8080:8080", "5514:5514/udp"]
     depends_on:
+      postgres: { condition: service_healthy }
       elasticsearch: { condition: service_healthy }
+      mailhog: { condition: service_started }
     healthcheck: { test: ["CMD-SHELL", "bash -c '</dev/tcp/127.0.0.1/8080'"], interval: 10s, retries: 30 }
 
   auth-service:        # Student A: simulated login backend, ships its logs by syslog/UDP
