@@ -16,7 +16,7 @@ FROM quay.io/wildfly/wildfly:${WILDFLY_TAG}
 
 # Student B (datasource): PostgreSQL JDBC driver, used by "module add" in configure.cli.
 # --chmod is needed: a downloaded file is otherwise readable by root only, and the CLI runs as user jboss.
-# ADD --chmod=644 https://jdbc.postgresql.org/download/postgresql-42.7.4.jar /tmp/postgresql.jar
+ADD --chmod=644 https://jdbc.postgresql.org/download/postgresql-42.7.4.jar /tmp/postgresql.jar
 
 # Run configure.cli now (offline, embedded server), so the server starts already configured.
 # The rm deletes what that offline run leaves behind: Docker cannot rename the "current" history folder

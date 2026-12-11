@@ -3,7 +3,7 @@
 # Each student edits only their own section, to avoid merge conflicts.
 
 # ---- Student B: PostgreSQL driver module (must stay BEFORE embed-server) ----
-# module add --name=org.postgresql --resources=/tmp/postgresql.jar --dependencies=jakarta.api,jakarta.transaction.api
+module add --name=org.postgresql --resources=/tmp/postgresql.jar --dependencies=javax.api,jakarta.transaction.api
 
 embed-server --server-config=standalone-full.xml --std-out=echo
 
@@ -12,5 +12,11 @@ embed-server --server-config=standalone-full.xml --std-out=echo
 /subsystem=messaging-activemq/server=default/jms-queue=logs:add(entries=["java:/jms/queue/logs"], durable=true)
 
 # ---- Student B: datasource LogGuardDS + mail session pointed at MailHog ----
+# --- Student B: datasource ---
+/subsystem=datasources/jdbc-driver=postgresql:add(driver-name=postgresql, driver-module-name=org.postgresql, driver-xa-datasource-class-name=org.postgresql.xa.PGXADataSource)
+data-source add --name=LogGuardDS --jndi-name=java:jboss/datasources/LogGuardDS --driver-name=postgresql --connection-url=jdbc:postgresql://${env.DB_HOST:postgres}:5432/loguard --user-name=loguard --password=loguard
 
+# --- Student B: mail goes to MailHog ---
+/socket-binding-group=standard-sockets/remote-destination-outbound-socket-binding=mail-smtp:write-attribute(name=host, value=mailhog)
+/socket-binding-group=standard-sockets/remote-destination-outbound-socket-binding=mail-smtp:write-attribute(name=port, value=1025)
 stop-embedded-server
