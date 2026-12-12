@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<!--
+  PAGE TEMPLATE of the LogGuard UI (Student B, guide 13.2, hand-off 6). Copy this file to make a new page
+  (alerts.html, logs.html, ...), then:
+    1. change the <title> and the <h1>
+    2. add the page's URL to the protected list in WEB-INF/web.xml (logged-in users only)
+    3. write the page code in the last <script>, inside LogGuard.ready.then(...)
+  Every page gets: Bootstrap 5, app.css, the menu (nav.js), the error box #error, and LogGuard.api / LogGuard.ui.
+-->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Template - LogGuard</title>
+  <link rel="stylesheet" href="css/bootstrap.min.css">
+  <link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<nav id="nav"></nav>
+
+<main class="container-fluid px-4 page">
+  <h1 class="h3 mb-3">Template</h1>
+  <div id="error" class="alert alert-danger d-none" role="alert"></div>
+
+  <div id="content">
+    <p class="text-muted">Loading...</p>
+  </div>
+</main>
+
+<script src="js/bootstrap.bundle.min.js"></script>
+<script src="js/api.js"></script>
+<script src="js/nav.js"></script>
+<script>
+  // Page code: runs once the logged-in user is known (me = {username, role}).
+  LogGuard.ready.then(async function (me) {
+    const esc = LogGuard.ui.escape;
+    try {
+      // Example call: replace with the page's own API calls.
+      const rules = await LogGuard.api.get('/api/rules');
+      document.getElementById('content').innerHTML =
+        '<p>Logged in as <b>' + esc(me.username) + '</b> (' + esc(me.role) + '). ' + rules.length + ' rules loaded.</p>' +
+        '<button class="btn btn-sm btn-primary admin-only">Only an ADMIN sees this button</button>';
+    } catch (e) {
+      LogGuard.ui.showError(e);
+    }
+  });
+</script>
+</body>
+</html>

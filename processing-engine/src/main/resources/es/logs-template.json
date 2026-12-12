@@ -1,5 +1,8 @@
 {
   "index_patterns": ["logs-*"],
+  "priority": 200,
+  "version": 1,
+  "_meta": { "description": "LogGuard log indices logs-YYYY.MM.dd (installed by the platform's EsClient)" },
   "template": {
     "settings": {
       "number_of_shards": 1,

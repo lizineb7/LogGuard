@@ -1,0 +1,18 @@
+# Grafana data source, provisioned from this file at startup (no manual setup in the Grafana UI).
+# Reads the logs indexed by the platform: indices logs-YYYY.MM.dd, time field "ts" (guide 13.1).
+apiVersion: 1
+
+datasources:
+  - name: LogGuard logs
+    uid: loguard-es              # fixed id, used by the dashboards' JSON
+    type: elasticsearch
+    access: proxy                # Grafana's server calls Elasticsearch (inside the Docker network)
+    url: http://elasticsearch:9200
+    isDefault: true
+    editable: false
+    jsonData:
+      index: "logs-*"
+      timeField: "ts"
+      maxConcurrentShardRequests: 5
+      logMessageField: raw
+      logLevelField: level

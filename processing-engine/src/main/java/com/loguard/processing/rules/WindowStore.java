@@ -54,6 +54,22 @@ public class WindowStore {
         return new SampleStats(values.size(), (double) sum / values.size(), values.peekFirst().ts());
     }
 
+    /**
+     * How many events the key has in [ts - window, ts], WITHOUT adding one (older entries are dropped).
+     * Used by SUSPICIOUS_LOGIN: on a LOGIN_SUCCESS, how many LOGIN_FAILED came just before from that IP.
+     */
+    public synchronized int countInWindow(String key, Instant ts, Duration window) {
+        ArrayDeque<Instant> times = windows.get(key);
+        if (times == null) {
+            return 0;
+        }
+        Instant cutoff = ts.minus(window);
+        while (!times.isEmpty() && times.peekFirst().isBefore(cutoff)) {
+            times.pollFirst();
+        }
+        return times.size();
+    }
+
     public synchronized int count(String key) {
         ArrayDeque<Instant> times = windows.get(key);
         return times == null ? 0 : times.size();

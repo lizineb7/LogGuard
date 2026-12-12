@@ -5,6 +5,7 @@ import com.loguard.processing.entity.Role;
 import com.loguard.processing.entity.Rule;
 import com.loguard.processing.entity.RuleType;
 import com.loguard.processing.entity.Severity;
+import com.loguard.processing.security.PasswordHashing;
 import jakarta.annotation.PostConstruct;
 import jakarta.ejb.Singleton;
 import jakarta.ejb.Startup;
@@ -12,11 +13,6 @@ import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 
 import java.util.logging.Logger;
-
-import javax.crypto.SecretKeyFactory;
-import javax.crypto.spec.PBEKeySpec;
-import java.security.SecureRandom;
-import java.util.Base64;
 
 /**
  * Runs once at startup and creates the default rules and users if they are missing.
@@ -73,7 +69,7 @@ public class SeedData {
         }
         AppUser u = new AppUser();
         u.setUsername(username);
-        u.setPasswordHash(hash(password));
+        u.setPasswordHash(PasswordHashing.hash(password));
         u.setRole(role);
         u.setEnabled(true);
         em.persist(u);
@@ -83,17 +79,4 @@ public class SeedData {
         String v = System.getenv(name);
         return v == null || v.isBlank() ? fallback : v;
     }
-
-    private static String hash(String password) {
-    try {
-        byte[] salt = new byte[32];
-        new SecureRandom().nextBytes(salt);
-        PBEKeySpec spec = new PBEKeySpec(password.toCharArray(), salt, 2048, 256);
-        byte[] key = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
-                .generateSecret(spec).getEncoded();
-        Base64.Encoder b64 = Base64.getEncoder();
-        return "PBKDF2WithHmacSHA256:2048:" + b64.encodeToString(salt) + ":" + b64.encodeToString(key);
-    } catch (Exception e) {
-        throw new IllegalStateException("Cannot hash password", e);
-    }}
 }

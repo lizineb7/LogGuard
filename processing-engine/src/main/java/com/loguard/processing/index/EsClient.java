@@ -32,6 +32,7 @@ public class EsClient {
 
     private static final Logger LOG = Logger.getLogger(EsClient.class.getName());
     private static final String TEMPLATE_RESOURCE = "/es/logs-template.json";
+    static final String TEMPLATE_NAME = "loguard-logs";
 
     private final String baseUrl = stripTrailingSlash(Env.get("ES_URL", "http://elasticsearch:9200"));
     private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(3)).build();
@@ -72,7 +73,11 @@ public class EsClient {
                 .POST(HttpRequest.BodyPublishers.ofString(jsonBody))).body();
     }
 
-    /** PUT /_index_template/logs. Returns false if Elasticsearch is not ready yet (the caller retries). */
+    /**
+     * PUT /_index_template/loguard-logs. Returns false if Elasticsearch is not ready yet (the caller retries).
+     * Not named "logs": Elasticsearch 8 has a built-in template of that name and puts it back over ours,
+     * and then our indices get automatic mappings (text instead of keyword, so exact filters find nothing).
+     */
     public boolean putTemplate() {
         String template;
         try (InputStream in = EsClient.class.getResourceAsStream(TEMPLATE_RESOURCE)) {
@@ -86,10 +91,10 @@ public class EsClient {
             return false;
         }
         try {
-            send(request("/_index_template/logs")
+            send(request("/_index_template/" + TEMPLATE_NAME)
                     .header("Content-Type", "application/json")
                     .PUT(HttpRequest.BodyPublishers.ofString(template)));
-            LOG.info("Elasticsearch index template 'logs' installed at " + baseUrl);
+            LOG.info("Elasticsearch index template '" + TEMPLATE_NAME + "' installed at " + baseUrl);
             return true;
         } catch (IOException e) {
             LOG.info("Elasticsearch not ready yet (" + e.getMessage() + "), will retry");

@@ -5,8 +5,60 @@
          version="6.0">
 
     <!-- Empty absolute-ordering: WildFly does not load the @WebFilter / @WebServlet classes found in the
-         jars of WEB-INF/lib. common.jar holds RequestLogFilter (and later the health/chaos servlets),
+         jars of WEB-INF/lib. common.jar holds RequestLogFilter and the health/chaos servlets,
          which are meant for the simulated services only: the platform must not log its own requests. -->
     <absolute-ordering/>
+
+    <!-- ===================== Security (Student B, guide 12.3) =====================
+         Who can open what. The login itself is done by SessionAuthMechanism (Jakarta Security).
+         Finer rules (ADMIN only for rule changes and users) are @RolesAllowed on the EJB services. -->
+
+    <!-- Public: the login call. An exact URL wins over /api/* below, and no auth-constraint = everyone. -->
+    <security-constraint>
+        <web-resource-collection>
+            <web-resource-name>Login</web-resource-name>
+            <url-pattern>/api/auth/login</url-pattern>
+        </web-resource-collection>
+    </security-constraint>
+
+    <!-- Everything else of the API, the live alerts and the application pages: logged in as ANALYST or ADMIN.
+         (login.html, css/ and js/ are not listed, so they stay public.) -->
+    <security-constraint>
+        <web-resource-collection>
+            <web-resource-name>Application</web-resource-name>
+            <url-pattern>/api/*</url-pattern>
+            <url-pattern>/ws/*</url-pattern>
+            <url-pattern>/index.html</url-pattern>
+            <url-pattern>/alerts.html</url-pattern>
+            <url-pattern>/alert.html</url-pattern>
+            <url-pattern>/logs.html</url-pattern>
+            <url-pattern>/rules.html</url-pattern>
+            <url-pattern>/users.html</url-pattern>
+            <url-pattern>/template.html</url-pattern>
+        </web-resource-collection>
+        <auth-constraint>
+            <role-name>ANALYST</role-name>
+            <role-name>ADMIN</role-name>
+        </auth-constraint>
+    </security-constraint>
+
+    <security-role>
+        <role-name>ADMIN</role-name>
+    </security-role>
+    <security-role>
+        <role-name>ANALYST</role-name>
+    </security-role>
+
+    <session-config>
+        <session-timeout>60</session-timeout>
+        <cookie-config>
+            <http-only>true</http-only>   <!-- JavaScript cannot read the session cookie -->
+        </cookie-config>
+        <tracking-mode>COOKIE</tracking-mode>
+    </session-config>
+
+    <welcome-file-list>
+        <welcome-file>index.html</welcome-file>
+    </welcome-file-list>
 
 </web-app>

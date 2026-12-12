@@ -13,6 +13,8 @@ import jakarta.ejb.Singleton;
 import jakarta.ejb.TransactionAttribute;
 import jakarta.ejb.TransactionAttributeType;
 import jakarta.enterprise.event.Event;
+import jakarta.enterprise.event.Observes;
+import jakarta.enterprise.event.TransactionPhase;
 import jakarta.inject.Inject;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
@@ -20,7 +22,6 @@ import jakarta.persistence.PersistenceContext;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.EnumMap;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -69,7 +70,18 @@ public class RuleEngine {
         registerDetector(new BruteForceDetector());
         registerDetector(new ErrorBurstDetector());
         registerDetector(new LatencySpikeDetector());
+        registerDetector(new SuspiciousLoginDetector());
         refreshRulesIfNeeded(true);
+    }
+
+    /**
+     * A rule was edited in the UI (RuleService fires RuleChanged). AFTER_SUCCESS: runs only once the edit is
+     * committed, so the next event reloads the new values from the database instead of waiting up to 5 s.
+     */
+    @Lock(LockType.READ)
+    public void onRuleChanged(@Observes(during = TransactionPhase.AFTER_SUCCESS) RuleChanged change) {
+        lastRuleLoadMs = 0L;
+        LOG.info(() -> "Rule " + change.type() + " changed: reloading the rules on the next event");
     }
 
     private void registerDetector(Detector detector) {

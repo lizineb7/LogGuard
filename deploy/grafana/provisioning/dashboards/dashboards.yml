@@ -1,0 +1,13 @@
+# Tells Grafana to load every dashboard JSON file of /var/lib/grafana/dashboards
+# (mounted from deploy/grafana/dashboards) into the folder "LogGuard".
+apiVersion: 1
+
+providers:
+  - name: loguard
+    folder: LogGuard
+    type: file
+    disableDeletion: true
+    allowUiUpdates: false        # the JSON files in git are the source of truth
+    updateIntervalSeconds: 30
+    options:
+      path: /var/lib/grafana/dashboards

@@ -1,17 +1,25 @@
 package com.loguard.processing.alert;
 
+import com.loguard.processing.api.ApiException;
 import com.loguard.processing.entity.Alert;
 import com.loguard.processing.entity.AlertStatus;
 import com.loguard.processing.entity.Rule;
+import com.loguard.processing.entity.Severity;
 import com.loguard.processing.rules.AlertCandidate;
+import jakarta.annotation.security.PermitAll;
+import jakarta.annotation.security.RolesAllowed;
 import jakarta.ejb.Stateless;
 import jakarta.ejb.TransactionAttribute;
 import jakarta.ejb.TransactionAttributeType;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
+import jakarta.persistence.TypedQuery;
 
 import java.time.Instant;
+import java.util.EnumMap;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.logging.Logger;
 
@@ -25,8 +33,12 @@ import java.util.logging.Logger;
  *
  * The CDI event AlertRaised is fired by RuleEngine AFTER this method returned, i.e. after the commit,
  * so an email is never sent for an alert that was rolled back.
+ *
+ * Security (guide 12.3): the methods used by the REST API need the role ANALYST or ADMIN (@RolesAllowed on the
+ * class). record() is @PermitAll because the rule engine calls it with no logged-in user.
  */
 @Stateless
+@RolesAllowed({"ANALYST", "ADMIN"})
 public class AlertService {
 
     private static final Logger LOG = Logger.getLogger(AlertService.class.getName());
@@ -45,6 +57,7 @@ public class AlertService {
      *
      * @return the data of the NEW alert, or empty if an existing alert was updated or nothing was done
      */
+    @PermitAll
     @TransactionAttribute(TransactionAttributeType.REQUIRES_NEW)
     public Optional<AlertRaised> record(Rule rule, AlertCandidate candidate, Instant eventTime, boolean mayCreate) {
         Alert open = findOpen(rule, candidate.key());
@@ -81,6 +94,118 @@ public class AlertService {
         LOG.info(() -> "Alert #" + alert.getId() + " created [" + candidate.ruleType() + "]: " + candidate.title()
                 + " (count=" + candidate.eventCount() + ")");
         return Optional.of(AlertRaised.of(alert, candidate.ruleType()));
+    }
+
+    // ------------------------------------------------------------------ REST API (ANALYST, ADMIN)
+
+    /** GET /api/alerts: newest first, filtered, one page (page starts at 0). */
+    public AlertPage list(AlertFilter filter, int page, int size) {
+        StringBuilder where = new StringBuilder(" where 1 = 1");
+        Map<String, Object> params = new HashMap<>();
+        if (filter.status() != null) {
+            where.append(" and a.status = :status");
+            params.put("status", filter.status());
+        }
+        if (filter.severity() != null) {
+            where.append(" and a.severity = :severity");
+            params.put("severity", filter.severity());
+        }
+        if (filter.rule() != null) {
+            where.append(" and a.rule.type = :rule");
+            params.put("rule", filter.rule());
+        }
+        if (filter.from() != null) {
+            where.append(" and a.createdAt >= :from");
+            params.put("from", filter.from());
+        }
+        if (filter.to() != null) {
+            where.append(" and a.createdAt <= :to");
+            params.put("to", filter.to());
+        }
+
+        TypedQuery<Long> count = em.createQuery("select count(a) from Alert a" + where, Long.class);
+        TypedQuery<Alert> items = em.createQuery(
+                "select a from Alert a join fetch a.rule" + where + " order by a.createdAt desc, a.id desc", Alert.class);
+        params.forEach((name, value) -> {
+            count.setParameter(name, value);
+            items.setParameter(name, value);
+        });
+        List<AlertView> views = items.setFirstResult(page * size).setMaxResults(size)
+                .getResultList().stream().map(AlertView::of).toList();
+        return new AlertPage(views, page, size, count.getSingleResult());
+    }
+
+    /** GET /api/alerts/{id} */
+    public AlertView find(long id) {
+        return AlertView.of(load(id));
+    }
+
+    /** PATCH /api/alerts/{id}: acknowledge or resolve. caller = the logged-in user, saved as acknowledgedBy. */
+    public AlertView changeStatus(long id, AlertStatus target, String caller) {
+        Alert alert = load(id);
+        checkTransition(alert.getStatus(), target);
+        Instant now = Instant.now();
+        if (target == AlertStatus.ACKNOWLEDGED && alert.getStatus() == AlertStatus.OPEN) {
+            alert.setAcknowledgedBy(caller);
+            alert.setAcknowledgedAt(now);
+        }
+        if (target == AlertStatus.RESOLVED && alert.getStatus() != AlertStatus.RESOLVED) {
+            if (alert.getAcknowledgedBy() == null) {   // resolved directly: still record who handled it
+                alert.setAcknowledgedBy(caller);
+                alert.setAcknowledgedAt(now);
+            }
+            alert.setResolvedAt(now);
+        }
+        alert.setStatus(target);
+        LOG.info(() -> "Alert #" + id + " -> " + target + " by " + caller);
+        return AlertView.of(alert);
+    }
+
+    /**
+     * Allowed: OPEN -> ACKNOWLEDGED -> RESOLVED, or OPEN -> RESOLVED. Same status again does nothing.
+     * Not allowed: back to OPEN, or RESOLVED -> ACKNOWLEDGED (400).
+     */
+    static void checkTransition(AlertStatus from, AlertStatus to) {
+        if (to == null) {
+            throw ApiException.badRequest("Field 'status' is required (ACKNOWLEDGED or RESOLVED)");
+        }
+        if (to == from) {
+            return;
+        }
+        if (to == AlertStatus.OPEN || from == AlertStatus.RESOLVED) {
+            throw ApiException.badRequest("An alert cannot go from " + from + " to " + to);
+        }
+    }
+
+    /** For /api/stats/summary: OPEN alerts per severity (every severity present, 0 if none). */
+    public Map<Severity, Long> countOpenBySeverity() {
+        Map<Severity, Long> counts = new EnumMap<>(Severity.class);
+        for (Severity s : Severity.values()) {
+            counts.put(s, 0L);
+        }
+        List<Object[]> rows = em.createQuery(
+                        "select a.severity, count(a) from Alert a where a.status = :open group by a.severity", Object[].class)
+                .setParameter("open", AlertStatus.OPEN)
+                .getResultList();
+        for (Object[] row : rows) {
+            counts.put((Severity) row[0], (Long) row[1]);
+        }
+        return counts;
+    }
+
+    /** For /api/stats/summary: alerts created since the given time. */
+    public long countCreatedSince(Instant since) {
+        return em.createQuery("select count(a) from Alert a where a.createdAt >= :since", Long.class)
+                .setParameter("since", since)
+                .getSingleResult();
+    }
+
+    private Alert load(long id) {
+        Alert alert = em.find(Alert.class, id);
+        if (alert == null) {
+            throw ApiException.notFound("No alert with id " + id);
+        }
+        return alert;
     }
 
     private Alert findOpen(Rule rule, String key) {
