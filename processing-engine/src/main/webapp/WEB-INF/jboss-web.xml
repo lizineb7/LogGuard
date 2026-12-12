@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- WildFly-specific: ROOT.war uses the security domain "other" (Elytron ApplicationDomain).
+     configure.cli sets integrated-jaspi=false on it, so the users authenticated by Jakarta Security
+     (our database identity store) are accepted as they are, with their roles, also by the EJBs (@RolesAllowed). -->
+<jboss-web>
+    <security-domain>other</security-domain>
+</jboss-web>

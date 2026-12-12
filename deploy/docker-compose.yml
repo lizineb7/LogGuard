@@ -38,7 +38,9 @@ services:
       GF_AUTH_ANONYMOUS_ENABLED: "true"
       GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
       GF_SECURITY_ALLOW_EMBEDDING: "true"
-    volumes: ["./grafana/provisioning:/etc/grafana/provisioning"]
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning     # data source + dashboard provider (YAML)
+      - ./grafana/dashboards:/var/lib/grafana/dashboards     # dashboard JSON files (uid loguard-traffic, ...)
     ports: ["3000:3000"]
     depends_on: [elasticsearch]
 
@@ -86,15 +88,32 @@ services:
     depends_on: [loguard]
     healthcheck: *sim-health
 
+  web-service:         # Student A: the demo shop (Servlets + JSP), logs by syslog/UDP, logins go to auth-service
+    build:
+      context: ..
+      dockerfile: deploy/docker/sim-service.Dockerfile
+      args: { WILDFLY_TAG: "${WILDFLY_TAG}", MODULE: simulated-services/web-service }
+    environment:
+      SERVICE_NAME: web-service
+      LOG_TRANSPORT: udp
+      INGESTION_HOST: loguard
+      INGESTION_UDP_PORT: "5514"
+      AUTH_SERVICE_URL: http://auth-service:8080
+    ports: ["8081:8080"]
+    depends_on:
+      auth-service: { condition: service_healthy }
+    healthcheck: *sim-health
+
   simulator:           # Student A: runs the "normal" scenario forever (other scenarios: docker compose run)
     build: { context: .., dockerfile: simulator/Dockerfile }
     command: ["normal"]
     environment:
       AUTH_URL: http://auth-service:8080
       API_URL: http://api-service:8080
-      WEB_URL: ""      # web-service arrives on Day 4: then set http://web-service:8080
+      WEB_URL: http://web-service:8080
     depends_on:
       auth-service: { condition: service_healthy }
       api-service: { condition: service_healthy }
+      web-service: { condition: service_healthy }
 
 volumes: { pgdata: {}, esdata: {} }

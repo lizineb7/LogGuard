@@ -7,7 +7,8 @@ import java.time.Instant;
 @Entity
 @Table(name = "alert", indexes = {
         @Index(name = "idx_alert_status", columnList = "status"),
-        @Index(name = "idx_alert_created_at", columnList = "created_at")
+        @Index(name = "idx_alert_created_at", columnList = "created_at"),
+        @Index(name = "idx_alert_rule_key", columnList = "rule_id, alert_key")
 })
 public class Alert {
 
@@ -41,6 +42,11 @@ public class Alert {
 
     @Column(length = 128)
     private String service;
+
+    /** What the rule counts by: the IP (BRUTE_FORCE, SUSPICIOUS_LOGIN) or the service (ERROR_BURST, LATENCY_SPIKE).
+     *  Used for de-duplication: one OPEN alert per rule and key. */
+    @Column(name = "alert_key", length = 128)
+    private String alertKey;
 
     @Column(name = "event_count", nullable = false)
     private int eventCount;
@@ -91,6 +97,8 @@ public class Alert {
     public void setUsername(String username) { this.username = username; }
     public String getService() { return service; }
     public void setService(String service) { this.service = service; }
+    public String getAlertKey() { return alertKey; }
+    public void setAlertKey(String alertKey) { this.alertKey = alertKey; }
     public int getEventCount() { return eventCount; }
     public void setEventCount(int eventCount) { this.eventCount = eventCount; }
     public Instant getWindowStart() { return windowStart; }

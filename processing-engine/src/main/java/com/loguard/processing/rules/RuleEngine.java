@@ -1,6 +1,7 @@
 package com.loguard.processing.rules;
 
 import com.loguard.common.LogEvent;
+import com.loguard.processing.alert.AlertRaised;
 import com.loguard.processing.alert.AlertService;
 import com.loguard.processing.entity.Rule;
 import com.loguard.processing.entity.RuleType;
@@ -11,6 +12,9 @@ import jakarta.ejb.Schedule;
 import jakarta.ejb.Singleton;
 import jakarta.ejb.TransactionAttribute;
 import jakarta.ejb.TransactionAttributeType;
+import jakarta.enterprise.event.Event;
+import jakarta.enterprise.event.Observes;
+import jakarta.enterprise.event.TransactionPhase;
 import jakarta.inject.Inject;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
@@ -18,7 +22,6 @@ import jakarta.persistence.PersistenceContext;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.EnumMap;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -34,6 +37,10 @@ import java.util.logging.Logger;
  * MDB's transaction for rollback. Alerts are saved by AlertService in their own transaction.
  * process() never throws: a failure is logged and the log message is still acknowledged
  * (otherwise JMS would redeliver it and it would be indexed again in Elasticsearch).
+ *
+ * For each event: every enabled rule's detector evaluates it; when one fires, AlertService either updates
+ * the OPEN alert of that rule and key (de-duplication), or creates a new one if the cooldown is over.
+ * A new alert fires the async CDI event AlertRaised (email now, WebSocket on Day 5).
  */
 @Singleton
 @TransactionAttribute(TransactionAttributeType.NOT_SUPPORTED)
@@ -48,6 +55,9 @@ public class RuleEngine {
     @Inject
     AlertService alerts;
 
+    @Inject
+    Event<AlertRaised> alertRaised;
+
     private final WindowStore windows = new WindowStore();
     private final Map<RuleType, Detector> detectors = new EnumMap<>(RuleType.class);
     private final Map<String, Instant> lastAlertAt = new ConcurrentHashMap<>();
@@ -58,7 +68,20 @@ public class RuleEngine {
     @PostConstruct
     void init() {
         registerDetector(new BruteForceDetector());
+        registerDetector(new ErrorBurstDetector());
+        registerDetector(new LatencySpikeDetector());
+        registerDetector(new SuspiciousLoginDetector());
         refreshRulesIfNeeded(true);
+    }
+
+    /**
+     * A rule was edited in the UI (RuleService fires RuleChanged). AFTER_SUCCESS: runs only once the edit is
+     * committed, so the next event reloads the new values from the database instead of waiting up to 5 s.
+     */
+    @Lock(LockType.READ)
+    public void onRuleChanged(@Observes(during = TransactionPhase.AFTER_SUCCESS) RuleChanged change) {
+        lastRuleLoadMs = 0L;
+        LOG.info(() -> "Rule " + change.type() + " changed: reloading the rules on the next event");
     }
 
     private void registerDetector(Detector detector) {
@@ -99,22 +122,27 @@ public class RuleEngine {
 
             AlertCandidate candidate = candidateOpt.get();
             String cooldownKey = type.name() + ":" + candidate.key();
-            Instant previousAlert = lastAlertAt.get(cooldownKey);
-
-            if (previousAlert != null && cfg.cooldownSeconds() > 0) {
-                Duration elapsed = Duration.between(previousAlert, eventTime);
-                if (!elapsed.isNegative() && elapsed.getSeconds() < cfg.cooldownSeconds()) {
-                    continue;
-                }
-            }
+            boolean cooldownOver = isCooldownOver(lastAlertAt.get(cooldownKey), eventTime, cfg.cooldownSeconds());
 
             try {
-                alerts.create(rule, candidate, eventTime);   // own transaction (REQUIRES_NEW)
-                lastAlertAt.put(cooldownKey, eventTime);      // cooldown only once really saved
+                // own transaction (REQUIRES_NEW): updates the OPEN alert, or creates one if the cooldown is over
+                Optional<AlertRaised> created = alerts.record(rule, candidate, eventTime, cooldownOver);
+                if (created.isPresent()) {
+                    lastAlertAt.put(cooldownKey, eventTime);   // cooldown starts only once really saved
+                    alertRaised.fireAsync(created.get());      // after the commit: email, later WebSocket
+                }
             } catch (RuntimeException e) {
                 LOG.log(Level.WARNING, "Could not save alert '" + candidate.title() + "', will retry on the next event", e);
             }
         }
+    }
+
+    static boolean isCooldownOver(Instant previousAlert, Instant eventTime, int cooldownSeconds) {
+        if (previousAlert == null || cooldownSeconds <= 0) {
+            return true;
+        }
+        Duration elapsed = Duration.between(previousAlert, eventTime);
+        return elapsed.isNegative() || elapsed.getSeconds() >= cooldownSeconds;
     }
 
     private void refreshRulesIfNeeded(boolean force) {
@@ -147,6 +175,10 @@ public class RuleEngine {
                 .mapToInt(r -> Math.max(r.getWindowSeconds(), r.getCooldownSeconds()))
                 .max()
                 .orElse(300);
-        windows.cleanup(Instant.now(), Duration.ofSeconds(Math.max(maxWindowSeconds * 2L, 600L)));
+        Instant now = Instant.now();
+        Duration maxAge = Duration.ofSeconds(Math.max(maxWindowSeconds * 2L, 600L));
+        windows.cleanup(now, maxAge);
+        Instant cutoff = now.minus(maxAge);
+        lastAlertAt.values().removeIf(t -> t.isBefore(cutoff));   // cooldowns long over: forget them
     }
 }

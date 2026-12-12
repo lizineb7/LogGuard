@@ -19,4 +19,10 @@ data-source add --name=LogGuardDS --jndi-name=java:jboss/datasources/LogGuardDS 
 # --- Student B: mail goes to MailHog ---
 /socket-binding-group=standard-sockets/remote-destination-outbound-socket-binding=mail-smtp:write-attribute(name=host, value=mailhog)
 /socket-binding-group=standard-sockets/remote-destination-outbound-socket-binding=mail-smtp:write-attribute(name=port, value=1025)
+
+# --- Student B: Jakarta Security ---
+# Users are authenticated by our own mechanism + the PostgreSQL identity store (SecurityConfig), not by a WildFly
+# realm. integrated-jaspi=false makes WildFly accept that identity as it is (with its roles) instead of looking
+# the user up again in its own ApplicationRealm, where our users do not exist.
+/subsystem=undertow/application-security-domain=other:write-attribute(name=integrated-jaspi, value=false)
 stop-embedded-server

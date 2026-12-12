@@ -1,0 +1,7 @@
+<%-- Bottom of every page of the shop. --%>
+</main>
+<footer style="text-align:center; padding:2rem; color:#888; font-size:.85rem">
+  Demo shop of the LogGuard lab: every click here becomes a log line on the platform.
+</footer>
+</body>
+</html>
