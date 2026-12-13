@@ -78,7 +78,7 @@ public class EmailNotifier {
         sb.append("Events:    ").append(a.eventCount()).append('\n')
           .append("Window:    ").append(a.windowStart()).append(" -> ").append(a.windowEnd()).append(" (UTC)\n")
           .append("Details:   ").append(a.details()).append("\n\n")
-          .append("Open the alert: ").append(uiBaseUrl).append("/alert.html?id=").append(a.alertId()).append('\n');
+          .append("Open the alert: ").append(uiBaseUrl).append("/alerts/").append(a.alertId()).append('\n');
         return sb.toString();
     }
 }

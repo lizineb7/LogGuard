@@ -17,8 +17,9 @@ import java.util.logging.Logger;
 /**
  * Log search through Elasticsearch (guide 12.2, Student A), for ANALYST and ADMIN (web.xml).
  *
- *   GET /api/logs/search?q=&service=&level=&event=&ip=&from=&to=&size=
- *     q        free text or Lucene syntax, e.g.  admin   or   event:LOGIN_FAILED AND user:admin
+ *   GET /api/logs/search?q=&text=&service=&level=&event=&ip=&from=&to=&size=
+ *     q        Lucene syntax, e.g.  admin   or   event:LOGIN_FAILED AND user:admin
+ *     text     plain words (the UI search box), e.g.  203.0.113.66  or  /api/orders ; never a syntax error
  *     from/to  ISO time (2026-12-11T10:00:00Z) or date math (now-15m)
  *     size     1..500, default 50
  *   -> {"total": 1234, "hits": [ {"ts": ..., "service": ..., "event": ..., ...}, ... ]}   newest first
@@ -36,6 +37,7 @@ public class LogSearchResource {
     @Path("/search")
     @Produces(MediaType.APPLICATION_JSON)
     public JsonObject search(@QueryParam("q") String q,
+                             @QueryParam("text") String text,
                              @QueryParam("service") String service,
                              @QueryParam("level") String level,
                              @QueryParam("event") String event,
@@ -43,7 +45,7 @@ public class LogSearchResource {
                              @QueryParam("from") String from,
                              @QueryParam("to") String to,
                              @QueryParam("size") Integer size) {
-        JsonObject query = LogQueries.search(new LogQueries.Search(q, service, level, event, ip, from, to, size));
+        JsonObject query = LogQueries.search(new LogQueries.Search(q, service, level, event, ip, from, to, size, text));
         try {
             return LogQueries.searchResult(es.search(LogQueries.INDEX, query.toString()));
         } catch (IOException e) {

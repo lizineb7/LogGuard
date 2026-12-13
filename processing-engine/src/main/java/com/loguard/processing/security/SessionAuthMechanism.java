@@ -25,9 +25,10 @@ import java.util.Set;
  *     The credential is checked by the identity store (SecurityConfig, PostgreSQL). If valid, the name and
  *     the role are kept in the HTTP session and the container is told who the caller is.
  *  2. Later requests: the session still holds the user, so the caller (with its role) is set again.
- *  3. Not logged in and the URL is protected (web.xml): /api/... gets 401 (the JavaScript redirects to the
- *     login page), an HTML page gets a redirect to /login.html.
- *  4. Public URL (login page, CSS, JS): nothing to do.
+ *  3. Not logged in and the URL is protected (web.xml): /api/... and /ws/... get 401 (the React app then shows
+ *     its login screen). Any other protected URL gets a redirect to /login.
+ *  4. Public URL (the React app itself: index.html, /assets/...): nothing to do. The app is only a shell;
+ *     all the data comes from /api, which is protected.
  *
  * Why not @CustomFormAuthenticationMechanismDefinition (guide 12.3): its "login to continue" remembers the
  * blocked request and replays it after login, which for fetch() calls returns a redirect to an API URL. This
@@ -61,10 +62,10 @@ public class SessionAuthMechanism implements HttpAuthenticationMechanism {
             return context.doNothing();
         }
         if (isApi(request)) {
-            return context.responseUnauthorized();   // 401, api.js sends the browser to the login page
+            return context.responseUnauthorized();   // 401, the React app shows its login screen
         }
         String target = request.getRequestURI() + (request.getQueryString() != null ? "?" + request.getQueryString() : "");
-        return context.redirect(request.getContextPath() + "/login.html?next="
+        return context.redirect(request.getContextPath() + "/login?next="
                 + URLEncoder.encode(target, StandardCharsets.UTF_8));
     }
 
@@ -85,7 +86,10 @@ public class SessionAuthMechanism implements HttpAuthenticationMechanism {
         return context.notifyContainerAboutLogin(result);
     }
 
+    /** REST API and WebSocket: answered with a plain 401, never with a redirect. */
     static boolean isApi(HttpServletRequest request) {
-        return request.getRequestURI().startsWith(request.getContextPath() + "/api/");
+        String uri = request.getRequestURI();
+        String base = request.getContextPath();
+        return uri.startsWith(base + "/api/") || uri.startsWith(base + "/ws/");
     }
 }

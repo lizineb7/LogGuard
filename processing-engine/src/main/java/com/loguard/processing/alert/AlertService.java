@@ -4,6 +4,7 @@ import com.loguard.processing.api.ApiException;
 import com.loguard.processing.entity.Alert;
 import com.loguard.processing.entity.AlertStatus;
 import com.loguard.processing.entity.Rule;
+import com.loguard.processing.entity.RuleType;
 import com.loguard.processing.entity.Severity;
 import com.loguard.processing.rules.AlertCandidate;
 import jakarta.annotation.security.PermitAll;
@@ -18,6 +19,7 @@ import jakarta.persistence.TypedQuery;
 import java.time.Instant;
 import java.util.EnumMap;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -122,6 +124,10 @@ public class AlertService {
             where.append(" and a.createdAt <= :to");
             params.put("to", filter.to());
         }
+        if (filter.service() != null) {
+            where.append(" and a.service = :service");
+            params.put("service", filter.service());
+        }
 
         TypedQuery<Long> count = em.createQuery("select count(a) from Alert a" + where, Long.class);
         TypedQuery<Alert> items = em.createQuery(
@@ -179,25 +185,68 @@ public class AlertService {
 
     /** For /api/stats/summary: OPEN alerts per severity (every severity present, 0 if none). */
     public Map<Severity, Long> countOpenBySeverity() {
+        return countOpenBySeverity(null);
+    }
+
+    /** Same, for one service only (null = all services). */
+    public Map<Severity, Long> countOpenBySeverity(String service) {
         Map<Severity, Long> counts = new EnumMap<>(Severity.class);
         for (Severity s : Severity.values()) {
             counts.put(s, 0L);
         }
-        List<Object[]> rows = em.createQuery(
-                        "select a.severity, count(a) from Alert a where a.status = :open group by a.severity", Object[].class)
-                .setParameter("open", AlertStatus.OPEN)
-                .getResultList();
+        TypedQuery<Object[]> query = em.createQuery(
+                "select a.severity, count(a) from Alert a where a.status = :open" + serviceClause(service)
+                        + " group by a.severity", Object[].class)
+                .setParameter("open", AlertStatus.OPEN);
+        List<Object[]> rows = withService(query, service).getResultList();
         for (Object[] row : rows) {
             counts.put((Severity) row[0], (Long) row[1]);
         }
         return counts;
     }
 
+    /**
+     * GET /api/alerts/counts: number of alerts per status, plus "ALL", for one service (null = all services).
+     * The UI shows them in the status tabs (Open 4, Acknowledged 1, ...) and in the nav badge.
+     */
+    public Map<String, Long> countByStatus(String service) {
+        Map<String, Long> counts = new LinkedHashMap<>();
+        long all = 0;
+        for (AlertStatus s : AlertStatus.values()) {
+            counts.put(s.name(), 0L);
+        }
+        TypedQuery<Object[]> query = em.createQuery(
+                "select a.status, count(a) from Alert a where 1 = 1" + serviceClause(service) + " group by a.status",
+                Object[].class);
+        List<Object[]> rows = withService(query, service).getResultList();
+        for (Object[] row : rows) {
+            counts.put(((AlertStatus) row[0]).name(), (Long) row[1]);
+            all += (Long) row[1];
+        }
+        counts.put("ALL", all);
+        return counts;
+    }
+
     /** For /api/stats/summary: alerts created since the given time. */
     public long countCreatedSince(Instant since) {
-        return em.createQuery("select count(a) from Alert a where a.createdAt >= :since", Long.class)
-                .setParameter("since", since)
-                .getSingleResult();
+        return countCreatedSince(since, null);
+    }
+
+    /** Same, for one service only (null = all services). */
+    public long countCreatedSince(Instant since, String service) {
+        TypedQuery<Long> query = em.createQuery(
+                "select count(a) from Alert a where a.createdAt >= :since" + serviceClause(service), Long.class)
+                .setParameter("since", since);
+        return withService(query, service).getSingleResult();
+    }
+
+    /** The service condition is only added when a service is given (no "is null" trick: PostgreSQL dislikes it). */
+    private static String serviceClause(String service) {
+        return service == null ? "" : " and a.service = :service";
+    }
+
+    private static <T> TypedQuery<T> withService(TypedQuery<T> query, String service) {
+        return service == null ? query : query.setParameter("service", service);
     }
 
     private Alert load(long id) {
@@ -206,6 +255,39 @@ public class AlertService {
             throw ApiException.notFound("No alert with id " + id);
         }
         return alert;
+    }
+
+    /**
+     * Why the next firing of a rule for this key would NOT create a new alert, or empty if it would.
+     * Used by the "Simulate attack" menu, whose ERROR_BURST and LATENCY_SPIKE attacks always use the same key
+     * (the service name): without this the user sees no new alert and does not know why.
+     * <ul>
+     *   <li>an OPEN alert exists for the rule and key: the firing is added to it (de-duplication);</li>
+     *   <li>otherwise, the newest alert for the key was created less than the rule's cooldown ago.</li>
+     * </ul>
+     * The cooldown is computed from createdAt, like RuleEngine does (it remembers the time of the last creation).
+     */
+    @RolesAllowed("ADMIN")
+    public Optional<AlertBlock> blockingAlert(RuleType type, String key, Instant now) {
+        String query = "select a from Alert a join fetch a.rule where a.rule.type = :type and a.alertKey = :key";
+        List<Alert> open = em.createQuery(query + " and a.status = :open order by a.createdAt desc", Alert.class)
+                .setParameter("type", type)
+                .setParameter("key", key)
+                .setParameter("open", AlertStatus.OPEN)
+                .setMaxResults(1)
+                .getResultList();
+        List<Alert> newest = open.isEmpty()
+                ? em.createQuery(query + " order by a.createdAt desc", Alert.class)
+                        .setParameter("type", type)
+                        .setParameter("key", key)
+                        .setMaxResults(1)
+                        .getResultList()
+                : open;
+        if (newest.isEmpty()) {
+            return Optional.empty();
+        }
+        Alert a = newest.get(0);
+        return AlertBlock.of(a.getId(), a.getStatus(), a.getCreatedAt(), a.getRule().getCooldownSeconds(), now);
     }
 
     private Alert findOpen(Rule rule, String key) {
