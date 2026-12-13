@@ -1,5 +1,7 @@
 package com.loguard.processing.api;
 
+import com.loguard.processing.report.ReportExceptionMapper;
+import com.loguard.processing.report.ReportResource;
 import jakarta.ws.rs.ApplicationPath;
 import jakarta.ws.rs.core.Application;
 
@@ -24,6 +26,8 @@ public class PlatformApi extends Application {
                 UserResource.class,          // B: /api/users
                 LogSearchResource.class,     // A: /api/logs/search
                 StatsResource.class,         // A: /api/stats/summary
+                ReportResource.class,        // /api/reports/summary.pdf
+                ReportExceptionMapper.class,
                 ApiExceptionMapper.class);
     }
 }
