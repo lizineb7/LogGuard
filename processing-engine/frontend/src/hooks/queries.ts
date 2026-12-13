@@ -1,7 +1,7 @@
 // Every call of the REST API used by the screens, as TanStack Query hooks: caching, loading/error states,
 // background refresh. "Refresh" in the toolbar and the live WebSocket simply invalidate these queries.
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { api, qs } from '../lib/api'
+import { api, downloadFile, qs } from '../lib/api'
 import type {
   Alert,
   AlertCounts,
@@ -183,5 +183,15 @@ export function useSimulateAttack() {
   return useMutation({
     mutationFn: (scenario: ScenarioName) =>
       api.post<SimulationResult>(`/api/system/simulate-attack${qs({ scenario })}`),
+  })
+}
+
+/**
+ * The PDF summary report of the last 24 hours (Student B, GET /api/reports/summary.pdf), saved by the browser.
+ * A mutation: it runs only on a click, and a 401 goes through the global handler like any other call.
+ */
+export function useDownloadReport() {
+  return useMutation({
+    mutationFn: () => downloadFile('/api/reports/summary.pdf', 'loguard-report.pdf'),
   })
 }

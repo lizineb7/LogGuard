@@ -73,6 +73,30 @@ const LOGS: Json[] = [
 const sessions = new Map<string, string>()
 const sockets = new Set<Duplex>()
 
+/** A one-page PDF with one line of text (the real report is built by the server with OpenPDF). */
+function samplePdf(text: string): Buffer {
+  const safe = text.replace(/[()\\]/g, '') // ( ) and \ are special inside a PDF string
+  const stream = `BT /F1 14 Tf 60 780 Td (${safe}) Tj ET`
+  const objects = [
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>',
+    `<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`,
+    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
+  ]
+  let out = '%PDF-1.4\n'
+  const offsets: number[] = []
+  objects.forEach((body, i) => {
+    offsets.push(out.length)
+    out += `${i + 1} 0 obj\n${body}\nendobj\n`
+  })
+  const xref = out.length
+  out += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`
+  out += offsets.map((o) => `${String(o).padStart(10, '0')} 00000 n \n`).join('')
+  out += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`
+  return Buffer.from(out, 'latin1')
+}
+
 function send(res: ServerResponse, status: number, body?: unknown): void {
   res.statusCode = status
   if (body === undefined) {
@@ -222,6 +246,17 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
       notifyEmail: 'soc@loguard.local', devTools: true, generatedAt: now().toISOString(),
     })
   }
+  if (path === '/api/reports/summary.pdf' && method === 'GET') {
+    // ?fail=1 shows the error path of the button (like the server when Elasticsearch is down)
+    if (p.get('fail')) return fail(res, 503, 'search_unavailable', 'Log search is not available right now, please try again in a moment')
+    const pdf = samplePdf(`LogGuard mock report - ${new Date().toISOString().slice(0, 19)} UTC - ${ALERTS.length} alerts`)
+    res.statusCode = 200
+    res.setHeader('Content-Type', 'application/pdf')
+    res.setHeader('Content-Disposition', `attachment; filename="loguard-report-${new Date().toISOString().slice(0, 10)}.pdf"`)
+    res.end(pdf)
+    return
+  }
+
   if (path === '/api/system/simulate-attack' && method === 'POST') {
     if (role !== 'ADMIN') return fail(res, 403, 'forbidden', 'This action needs the ADMIN role')
     const scenario = (p.get('scenario') ?? 'BRUTE_FORCE').toUpperCase()

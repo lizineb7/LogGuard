@@ -3,6 +3,7 @@ import { Link } from 'react-router'
 import { EventsCell, SourceCell } from '../components/AlertCells'
 import { Button, buttonClass } from '../components/Button'
 import { Card, CardHeader } from '../components/Card'
+import { DownloadReportButton } from '../components/DownloadReportButton'
 import { SecurityChart, TrafficChart } from '../components/Charts'
 import { PageHeading } from '../components/PageHeading'
 import { SeverityPill } from '../components/Pills'
@@ -27,6 +28,7 @@ export function OverviewPage() {
         subtitle="Live ingestion pipeline across WildFly, ActiveMQ Artemis, Elasticsearch, and the 4-rule SIEM engine."
         actions={
           <>
+            <DownloadReportButton />
             <a href={links.grafana('loguard-traffic')} target="_blank" rel="noreferrer" className={buttonClass('tonal', 'lg', 'hover:text-navy')}>
               Open Grafana
             </a>
