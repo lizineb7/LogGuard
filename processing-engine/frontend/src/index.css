@@ -1,0 +1,95 @@
+/* LogGuard Console: Tailwind CSS 4 + the design tokens of the hand-off (README "Design Tokens"). */
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "IBM Plex Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  /* backgrounds */
+  --color-app: #eef1f9;        /* bg.app: page */
+  --color-surface: #ffffff;    /* bg.surface: cards, header */
+  --color-subtle: #f2f5fb;     /* bg.subtle: metric tiles, health rows */
+  --color-field: #f6f8fc;      /* bg.input: inputs, logs table header */
+  --color-well: #eef2fb;       /* bg.chart: chart well */
+  --color-track: #e1e8f7;      /* bg.segmented: service segmented control */
+  --color-code: #101a33;       /* bg.code: related-logs terminal */
+  --color-toast: #1b2538;      /* bg.toast */
+
+  /* borders */
+  --color-line: #e3e7f0;       /* border.default */
+  --color-row: #edf0f6;        /* border.row */
+  --color-edge: #dfe4ee;       /* border.input */
+  --color-edge-hover: #b9c3d8; /* border.hover */
+  --color-dash: #c9d1e2;       /* border.dashed */
+
+  /* text */
+  --color-ink: #101a33;        /* text.primary */
+  --color-ink-2: #3a4459;      /* text.secondary */
+  --color-muted: #5b6478;      /* text.muted */
+  --color-faint: #8a92a6;      /* text.faint */
+
+  /* brand and accents */
+  --color-brand: #8c1018;
+  --color-brand-hover: #a3141d;
+  --color-nav: #e4ebfa;        /* nav.activeBg, avatar, role pill */
+  --color-navy: #1d3461;       /* nav.activeFg */
+  --color-tonal: #dfe7f8;
+  --color-tonal-hover: #d2ddf4;
+  --color-ok: #1f7a3d;
+  --color-ok-bg: #e3f6e8;
+  --color-ok-dot: #1f9a4a;
+  --color-warn-bg: #fdf0c9;
+  --color-warn-fg: #6e4a00;
+  --color-degraded: #c2571a;
+  --color-danger: #b3202a;
+  --color-grid: #d6deee;
+
+  --shadow-seg: 0 1px 2px rgba(16, 26, 51, 0.08);
+  --shadow-login: 0 1px 2px rgba(16, 26, 51, 0.04);
+  --shadow-toast: 0 12px 32px rgba(16, 26, 51, 0.3);
+  --shadow-knob: 0 1px 2px rgba(0, 0, 0, 0.2);
+
+  --animate-lgpulse: lgpulse 2s infinite;
+  --animate-lgin: lgin 0.25s ease-out;
+  --animate-shimmer: shimmer 1.4s ease-in-out infinite;
+
+  @keyframes lgpulse {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.35; }
+  }
+  @keyframes lgin {
+    from { transform: translateY(12px); opacity: 0; }
+    to { transform: none; opacity: 1; }
+  }
+  @keyframes shimmer {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.55; }
+  }
+}
+
+@layer base {
+  html, body, #root {
+    min-height: 100%;
+  }
+  body {
+    margin: 0;
+    background: var(--color-app);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    font-size: 14px;
+    -webkit-font-smoothing: antialiased;
+  }
+  input, button, select, textarea {
+    font-family: inherit;
+  }
+  button:not(:disabled), [role="button"]:not(:disabled) {
+    cursor: pointer;
+  }
+  a {
+    color: var(--color-brand);
+    text-decoration: none;
+  }
+  a:hover {
+    color: var(--color-ink);
+  }
+}

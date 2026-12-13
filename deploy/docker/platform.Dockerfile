@@ -6,10 +6,12 @@
 ARG WILDFLY_TAG=34.0.1.Final-jdk17
 
 # ---- Stage 1: compile both WARs with Maven and Java 17 ----
+# processing-engine also builds the React UI: Maven downloads Node.js (kept in the .m2 cache) and runs npm
+# (packages kept in the .npm cache), so rebuilds do not download them again.
 FROM maven:3.9-eclipse-temurin-17 AS build
 WORKDIR /src
 COPY . .
-RUN --mount=type=cache,target=/root/.m2 mvn -q -B -pl ingestion-service,processing-engine -am package -DskipTests
+RUN --mount=type=cache,target=/root/.m2 --mount=type=cache,target=/root/.npm     mvn -q -B -pl ingestion-service,processing-engine -am package -DskipTests
 
 # ---- Stage 2: configure WildFly, then add the WARs ----
 FROM quay.io/wildfly/wildfly:${WILDFLY_TAG}

@@ -2,3 +2,7 @@ target/
 .idea/
 *.iml
 .vscode/
+.claude/
+docs/
+# React UI (processing-engine/frontend)
+node_modules/

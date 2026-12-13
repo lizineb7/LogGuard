@@ -54,6 +54,14 @@ services:
       ES_URL: http://elasticsearch:9200
       DB_HOST: postgres
       ALERT_EMAIL_TO: soc@loguard.local
+      # Service health card (GET /api/system/health): Docker hostname=log transport of each simulated service
+      MONITORED_SERVICES: auth-service=udp,web-service=udp,api-service=http
+      # "Simulate attack" menu of the UI (ADMIN, demo only): sends real requests to these services
+      # (login attacks to auth-service, error/slowness incidents to api-service).
+      # Set LOGUARD_DEV_TOOLS to "false" to hide the button and refuse the call.
+      AUTH_SERVICE_URL: http://auth-service:8080
+      API_SERVICE_URL: http://api-service:8080
+      LOGUARD_DEV_TOOLS: "true"
     ports: ["8080:8080", "5514:5514/udp"]
     depends_on:
       postgres: { condition: service_healthy }
