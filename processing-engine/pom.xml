@@ -11,8 +11,64 @@
   </parent>
   <artifactId>processing-engine</artifactId>
   <packaging>war</packaging>
+  <properties>
+    <!-- The React UI (processing-engine/frontend) is built by Maven with its own Node.js, downloaded once into
+         ~/.m2: nobody needs Node installed, and the Docker build does the same.
+         Skip it for a quick backend-only build:  mvn package -Dskip.npm -Dskip.installnodenpm -->
+    <frontend.dir>${project.basedir}/frontend</frontend.dir>
+    <frontend.out>${project.build.directory}/frontend</frontend.out>
+    <node.version>v24.13.1</node.version>
+  </properties>
   <build>
     <finalName>ROOT</finalName>
+    <plugins>
+      <plugin>
+        <groupId>com.github.eirslett</groupId>
+        <artifactId>frontend-maven-plugin</artifactId>
+        <version>1.15.1</version>
+        <configuration>
+          <workingDirectory>${frontend.dir}</workingDirectory>
+          <installDirectory>${project.build.directory}</installDirectory>
+        </configuration>
+        <executions>
+          <execution>
+            <id>install-node-and-npm</id>
+            <goals><goal>install-node-and-npm</goal></goals>
+            <configuration>
+              <nodeVersion>${node.version}</nodeVersion>
+            </configuration>
+          </execution>
+          <execution>
+            <id>npm-ci</id>
+            <goals><goal>npm</goal></goals>
+            <configuration>
+              <arguments>ci --no-audit --no-fund</arguments>
+            </configuration>
+          </execution>
+          <execution>
+            <id>npm-build</id>
+            <goals><goal>npm</goal></goals>
+            <phase>generate-resources</phase>
+            <configuration>
+              <!-- Vite writes to target/frontend (see vite.config.ts) -->
+              <arguments>run build</arguments>
+            </configuration>
+          </execution>
+        </executions>
+      </plugin>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-war-plugin</artifactId>
+        <configuration>
+          <!-- the built UI (index.html + assets/) goes to the root of ROOT.war, next to WEB-INF -->
+          <webResources>
+            <resource>
+              <directory>${frontend.out}</directory>
+            </resource>
+          </webResources>
+        </configuration>
+      </plugin>
+    </plugins>
   </build>
   <dependencies>
     <dependency>

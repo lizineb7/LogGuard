@@ -11,7 +11,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class LogQueriesTest {
 
     private static LogQueries.Search search(String q, String service, String level, String event, String from, Integer size) {
-        return new LogQueries.Search(q, service, level, event, null, from, null, size);
+        return new LogQueries.Search(q, service, level, event, null, from, null, size, null);
     }
 
     @Test
@@ -98,5 +98,70 @@ class LogQueriesTest {
         assertEquals(61, s.errors());
         assertEquals(3.05, s.errorRatePercent());
         assertEquals(0.0, new LogQueries.Summary(0, 0, 0).errorRatePercent());
+    }
+    @Test
+    void uiTextUsesSimpleQueryStringSoSlashesAreNotRegex() {
+        JsonObject query = LogQueries.search(new LogQueries.Search(null, null, null, null, null, null, null, null, "/api/orders"));
+        JsonObject must = query.getJsonObject("query").getJsonObject("bool").getJsonArray("must").getJsonObject(0);
+        assertEquals("/api/orders", must.getJsonObject("simple_query_string").getString("query"));
+        assertFalse(must.containsKey("query_string"));
+    }
+
+    @Test
+    void summaryCanBeLimitedToOneService() {
+        JsonArray filter = LogQueries.summary("api-service").getJsonObject("query").getJsonObject("bool").getJsonArray("filter");
+        assertEquals("now-24h", filter.getJsonObject(0).getJsonObject("range").getJsonObject("ts").getString("gte"));
+        assertEquals("api-service", filter.getJsonObject(1).getJsonObject("term").getString("service"));
+        assertEquals(1, LogQueries.summary(null).getJsonObject("query").getJsonObject("bool").getJsonArray("filter").size());
+    }
+
+    @Test
+    void timeseriesHasOneBucketPerIntervalIncludingEmptyOnes() {
+        Instant from = Instant.parse("2026-12-12T15:00:00Z");
+        Instant to = Instant.parse("2026-12-12T16:00:00Z");
+        JsonObject histogram = LogQueries.timeseries("auth-service", from, to, 60)
+                .getJsonObject("aggs").getJsonObject("perInterval").getJsonObject("date_histogram");
+        assertEquals("60s", histogram.getString("fixed_interval"));
+        assertEquals(0, histogram.getInt("min_doc_count"));
+        assertEquals(from.toEpochMilli(), histogram.getJsonObject("extended_bounds").getJsonNumber("min").longValue());
+        assertEquals(to.toEpochMilli(), histogram.getJsonObject("extended_bounds").getJsonNumber("max").longValue());
+    }
+
+    @Test
+    void readsTheTimeseriesAnswer() {
+        String answer = """
+                {"aggregations":{
+                  "perInterval":{"buckets":[
+                    {"key":1765551600000,"doc_count":50,"requests":{"doc_count":40,"errors":{"doc_count":4}},
+                     "latency":{"values":{"95.0":212.4}},"loginFailed":{"doc_count":3}},
+                    {"key":1765551660000,"doc_count":0,"requests":{"doc_count":0,"errors":{"doc_count":0}},
+                     "latency":{"values":{"95.0":null}},"loginFailed":{"doc_count":0}}]},
+                  "incidents":{"doc_count":1,"list":{"hits":{"hits":[{"_source":{"ts":"2026-12-12T15:01:10Z","service":"api-service"}}]}}},
+                  "attackers":{"doc_count":3,"ips":{"buckets":[{"key":"203.0.113.66","doc_count":3}]}}}}
+                """;
+        JsonObject series = LogQueries.parseTimeseries(answer, 60);
+        JsonObject first = series.getJsonArray("points").getJsonObject(0);
+        assertEquals("2025-12-12T15:00:00Z", first.getString("t"));
+        assertEquals(40, first.getInt("requests"));
+        assertEquals(10.0, first.getJsonNumber("errorRatePercent").doubleValue());
+        assertEquals(212, first.getInt("p95LatencyMs"));
+        assertEquals(3, first.getInt("loginFailed"));
+        assertTrue(series.getJsonArray("points").getJsonObject(1).isNull("p95LatencyMs"));
+        assertEquals("api-service", series.getJsonArray("incidents").getJsonObject(0).getString("service"));
+        assertEquals("203.0.113.66", series.getJsonObject("topAttacker").getString("ip"));
+    }
+
+    @Test
+    void readsTheServiceActivity() {
+        String answer = """
+                {"aggregations":{"services":{"buckets":[
+                  {"key":"api-service","doc_count":190,"latency":{"value":1140.4},"last":{"value":1765551600000.0}},
+                  {"key":"auth-service","doc_count":5,"latency":{"value":null},"last":{"value":null}}]}}}
+                """;
+        var activity = LogQueries.parseServiceActivity(answer);
+        assertEquals(1140L, activity.get("api-service").avgLatencyMs());
+        assertEquals(190, activity.get("api-service").logs());
+        assertNull(activity.get("auth-service").avgLatencyMs());
+        assertNull(activity.get("auth-service").lastLog());
     }
 }

@@ -18,6 +18,7 @@ import jakarta.persistence.TypedQuery;
 import java.time.Instant;
 import java.util.EnumMap;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -122,6 +123,10 @@ public class AlertService {
             where.append(" and a.createdAt <= :to");
             params.put("to", filter.to());
         }
+        if (filter.service() != null) {
+            where.append(" and a.service = :service");
+            params.put("service", filter.service());
+        }
 
         TypedQuery<Long> count = em.createQuery("select count(a) from Alert a" + where, Long.class);
         TypedQuery<Alert> items = em.createQuery(
@@ -179,25 +184,68 @@ public class AlertService {
 
     /** For /api/stats/summary: OPEN alerts per severity (every severity present, 0 if none). */
     public Map<Severity, Long> countOpenBySeverity() {
+        return countOpenBySeverity(null);
+    }
+
+    /** Same, for one service only (null = all services). */
+    public Map<Severity, Long> countOpenBySeverity(String service) {
         Map<Severity, Long> counts = new EnumMap<>(Severity.class);
         for (Severity s : Severity.values()) {
             counts.put(s, 0L);
         }
-        List<Object[]> rows = em.createQuery(
-                        "select a.severity, count(a) from Alert a where a.status = :open group by a.severity", Object[].class)
-                .setParameter("open", AlertStatus.OPEN)
-                .getResultList();
+        TypedQuery<Object[]> query = em.createQuery(
+                "select a.severity, count(a) from Alert a where a.status = :open" + serviceClause(service)
+                        + " group by a.severity", Object[].class)
+                .setParameter("open", AlertStatus.OPEN);
+        List<Object[]> rows = withService(query, service).getResultList();
         for (Object[] row : rows) {
             counts.put((Severity) row[0], (Long) row[1]);
         }
         return counts;
     }
 
+    /**
+     * GET /api/alerts/counts: number of alerts per status, plus "ALL", for one service (null = all services).
+     * The UI shows them in the status tabs (Open 4, Acknowledged 1, ...) and in the nav badge.
+     */
+    public Map<String, Long> countByStatus(String service) {
+        Map<String, Long> counts = new LinkedHashMap<>();
+        long all = 0;
+        for (AlertStatus s : AlertStatus.values()) {
+            counts.put(s.name(), 0L);
+        }
+        TypedQuery<Object[]> query = em.createQuery(
+                "select a.status, count(a) from Alert a where 1 = 1" + serviceClause(service) + " group by a.status",
+                Object[].class);
+        List<Object[]> rows = withService(query, service).getResultList();
+        for (Object[] row : rows) {
+            counts.put(((AlertStatus) row[0]).name(), (Long) row[1]);
+            all += (Long) row[1];
+        }
+        counts.put("ALL", all);
+        return counts;
+    }
+
     /** For /api/stats/summary: alerts created since the given time. */
     public long countCreatedSince(Instant since) {
-        return em.createQuery("select count(a) from Alert a where a.createdAt >= :since", Long.class)
-                .setParameter("since", since)
-                .getSingleResult();
+        return countCreatedSince(since, null);
+    }
+
+    /** Same, for one service only (null = all services). */
+    public long countCreatedSince(Instant since, String service) {
+        TypedQuery<Long> query = em.createQuery(
+                "select count(a) from Alert a where a.createdAt >= :since" + serviceClause(service), Long.class)
+                .setParameter("since", since);
+        return withService(query, service).getSingleResult();
+    }
+
+    /** The service condition is only added when a service is given (no "is null" trick: PostgreSQL dislikes it). */
+    private static String serviceClause(String service) {
+        return service == null ? "" : " and a.service = :service";
+    }
+
+    private static <T> TypedQuery<T> withService(TypedQuery<T> query, String service) {
+        return service == null ? query : query.setParameter("service", service);
     }
 
     private Alert load(long id) {

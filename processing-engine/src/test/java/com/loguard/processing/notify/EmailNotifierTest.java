@@ -33,7 +33,7 @@ class EmailNotifierTest {
         assertTrue(body.contains("Severity:  HIGH"));
         assertTrue(body.contains("Source IP: 203.0.113.66"));
         assertTrue(body.contains("Events:    5"));
-        assertTrue(body.contains("http://localhost:8080/alert.html?id=12"));
+        assertTrue(body.contains("http://localhost:8080/alerts/12"));
     }
 
     @Test

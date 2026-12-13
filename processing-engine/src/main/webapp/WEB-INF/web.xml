@@ -21,20 +21,15 @@
         </web-resource-collection>
     </security-constraint>
 
-    <!-- Everything else of the API, the live alerts and the application pages: logged in as ANALYST or ADMIN.
-         (login.html, css/ and js/ are not listed, so they stay public.) -->
+    <!-- Everything else of the API and the live alerts: logged in as ANALYST or ADMIN.
+         The React UI itself (index.html, /assets/*) is public: it is only the program that draws the screens and
+         must load before the user logs in. It holds no data; every piece of data comes from /api/*, protected here.
+         Its screens (/alerts, /logs, ...) are served by SpaFallbackFilter. -->
     <security-constraint>
         <web-resource-collection>
             <web-resource-name>Application</web-resource-name>
             <url-pattern>/api/*</url-pattern>
             <url-pattern>/ws/*</url-pattern>
-            <url-pattern>/index.html</url-pattern>
-            <url-pattern>/alerts.html</url-pattern>
-            <url-pattern>/alert.html</url-pattern>
-            <url-pattern>/logs.html</url-pattern>
-            <url-pattern>/rules.html</url-pattern>
-            <url-pattern>/users.html</url-pattern>
-            <url-pattern>/template.html</url-pattern>
         </web-resource-collection>
         <auth-constraint>
             <role-name>ANALYST</role-name>

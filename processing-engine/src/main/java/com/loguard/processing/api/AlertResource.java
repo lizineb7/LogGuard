@@ -28,11 +28,13 @@ import jakarta.ws.rs.core.MediaType;
 
 import java.io.IOException;
 import java.time.Instant;
+import java.util.Map;
 import java.util.logging.Logger;
 
 /**
  * Alerts (guide 12.2), for ANALYST and ADMIN. The checks are in AlertService (@RolesAllowed).
- *   GET   /api/alerts?status=&severity=&rule=&from=&to=&page=&size=   one page, newest first
+ *   GET   /api/alerts?status=&severity=&rule=&service=&from=&to=&page=&size=   one page, newest first
+ *   GET   /api/alerts/counts?service=                                  {"OPEN": 4, "ACKNOWLEDGED": 1, "RESOLVED": 2, "ALL": 7}
  *   GET   /api/alerts/{id}                                             the alert + relatedLogs from Elasticsearch
  *   PATCH /api/alerts/{id}   {"status": "ACKNOWLEDGED" | "RESOLVED"}   acknowledge or resolve
  */
@@ -58,6 +60,7 @@ public class AlertResource {
     public AlertPage list(@QueryParam("status") String status,
                           @QueryParam("severity") String severity,
                           @QueryParam("rule") String rule,
+                          @QueryParam("service") String service,
                           @QueryParam("from") String from,
                           @QueryParam("to") String to,
                           @QueryParam("page") @DefaultValue("0") int page,
@@ -67,8 +70,16 @@ public class AlertResource {
                 ApiInput.enumOrNull(Severity.class, severity, "severity"),
                 ApiInput.enumOrNull(RuleType.class, rule, "rule"),
                 ApiInput.instantOrNull(from, "from"),
-                ApiInput.instantOrNull(to, "to"));
+                ApiInput.instantOrNull(to, "to"),
+                ApiInput.blankToNull(service));
         return alerts.list(filter, Math.max(0, page), Math.max(1, Math.min(size, 100)));
+    }
+
+    /** Number of alerts per status (and "ALL"), for the status tabs and the nav badge of the UI. */
+    @GET
+    @Path("/counts")
+    public Map<String, Long> counts(@QueryParam("service") String service) {
+        return alerts.countByStatus(ApiInput.blankToNull(service));
     }
 
     @GET
