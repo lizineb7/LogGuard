@@ -30,8 +30,11 @@
           <workingDirectory>${frontend.dir}</workingDirectory>
           <installDirectory>${project.build.directory}</installDirectory>
         </configuration>
+        <!-- <?m2e ignore?>: VS Code / Eclipse do not run these on every pom reload (npm ci would delete
+             node_modules under a running `npm run dev`). A real `mvn package` and the Docker build still run them. -->
         <executions>
           <execution>
+            <?m2e ignore?>
             <id>install-node-and-npm</id>
             <goals><goal>install-node-and-npm</goal></goals>
             <configuration>
@@ -39,6 +42,7 @@
             </configuration>
           </execution>
           <execution>
+            <?m2e ignore?>
             <id>npm-ci</id>
             <goals><goal>npm</goal></goals>
             <configuration>
@@ -46,6 +50,7 @@
             </configuration>
           </execution>
           <execution>
+            <?m2e ignore?>
             <id>npm-build</id>
             <goals><goal>npm</goal></goals>
             <phase>generate-resources</phase>

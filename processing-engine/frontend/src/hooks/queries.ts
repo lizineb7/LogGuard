@@ -20,6 +20,7 @@ import type {
 } from '../lib/types'
 import { ME_KEY } from './useAuth'
 import { useLiveStatus } from './useLiveAlerts'
+import type { ScenarioName, SimulationResult } from '../lib/simulations'
 
 /** Refresh period of the counters: slow when the WebSocket pushes changes, faster when it is down (guide 13.2). */
 function usePollInterval(liveMs: number, fallbackMs = 10_000) {
@@ -180,6 +181,7 @@ export function useUpdateUser() {
 
 export function useSimulateAttack() {
   return useMutation({
-    mutationFn: () => api.post<{ ip: string; user: string; attempts: number; refused: number }>('/api/system/simulate-attack'),
+    mutationFn: (scenario: ScenarioName) =>
+      api.post<SimulationResult>(`/api/system/simulate-attack${qs({ scenario })}`),
   })
 }

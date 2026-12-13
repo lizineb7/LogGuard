@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { Navigate, useNavigate, useSearchParams } from 'react-router'
 import { Logo } from '../components/Logo'
+import { PasswordInput } from '../components/PasswordInput'
 import { useLogin, useMe } from '../hooks/useAuth'
 import { ApiError, errorMessage } from '../lib/api'
 
@@ -47,10 +48,19 @@ export function LoginPage() {
             Username
             <input className={inputClass} value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="username" autoFocus required />
           </label>
-          <label className="flex flex-col gap-1.5 text-[12px] font-medium text-muted">
-            Password
-            <input className={inputClass} type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" required />
-          </label>
+          <div className="flex flex-col gap-1.5">
+            <label htmlFor="login-password" className="text-[12px] font-medium text-muted">
+              Password
+            </label>
+            <PasswordInput
+              id="login-password"
+              className={inputClass}
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              autoComplete="current-password"
+              required
+            />
+          </div>
           {error && (
             <div role="alert" className="-mt-1.5 text-[12px] font-medium text-[#b3202a]">
               {error}
@@ -64,8 +74,8 @@ export function LoginPage() {
             {login.isPending ? 'Signing in…' : 'Sign in'}
           </button>
         </form>
-        <div className="font-mono text-[11px] text-faint">POST /api/auth/login · try admin or analyst</div>
       </div>
     </div>
   )
 }
+

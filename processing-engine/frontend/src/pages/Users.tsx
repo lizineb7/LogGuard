@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react'
 import { Button } from '../components/Button'
 import { Card } from '../components/Card'
 import { PageHeading } from '../components/PageHeading'
+import { PasswordInput } from '../components/PasswordInput'
 import { Avatar, RolePill } from '../components/Pills'
 import { EmptyRow, InlineError, SkeletonRows } from '../components/States'
 import { useCreateUser, useUpdateUser, useUsers } from '../hooks/queries'
@@ -99,7 +100,7 @@ function NewUserForm({ onDone }: { onDone: () => void }) {
         </label>
         <label className="flex flex-col gap-1.5 text-[12px] font-medium text-muted">
           Password
-          <input className={inputClass} type="password" value={password} onChange={(e) => setPassword(e.target.value)} minLength={8} autoComplete="new-password" required />
+          <PasswordInput className={inputClass} value={password} onChange={(e) => setPassword(e.target.value)} minLength={8} autoComplete="new-password" required />
         </label>
         <label className="flex flex-col gap-1.5 text-[12px] font-medium text-muted">
           Role

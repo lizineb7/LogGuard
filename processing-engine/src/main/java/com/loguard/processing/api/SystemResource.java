@@ -21,6 +21,7 @@ import jakarta.ws.rs.GET;
 import jakarta.ws.rs.POST;
 import jakarta.ws.rs.Path;
 import jakarta.ws.rs.Produces;
+import jakarta.ws.rs.QueryParam;
 import jakarta.ws.rs.core.Context;
 import jakarta.ws.rs.core.MediaType;
 
@@ -43,7 +44,9 @@ import java.util.logging.Logger;
  *    "indexBuffer": {"buffered": 0, "indexed": 52000, "dropped": 0, ...},
  *    "notifyEmail": "soc@loguard.local", "devTools": true, "generatedAt": "..."}
  *
- *   POST /api/system/simulate-attack  (ADMIN, only with LOGUARD_DEV_TOOLS=true) -> {"ip", "user", "attempts", "refused"}
+ *   POST /api/system/simulate-attack?scenario=BRUTE_FORCE  (ADMIN, only with LOGUARD_DEV_TOOLS=true)
+ *        scenario = BRUTE_FORCE (default), CREDENTIAL_STUFFING, ACCOUNT_COMPROMISE, ERROR_BURST or LATENCY_SPIKE
+ *        -> {"scenario", "rule", "ip", "requests", "summary"}
  */
 @Path("/system")
 @RequestScoped
@@ -150,8 +153,8 @@ public class SystemResource {
 
     @POST
     @Path("/simulate-attack")
-    public DevTools.Simulation simulateAttack(@Context HttpServletRequest request) {
-        return devTools.bruteForce(request.getUserPrincipal().getName());
+    public DevTools.Simulation simulateAttack(@QueryParam("scenario") String scenario, @Context HttpServletRequest request) {
+        return devTools.run(scenario, request.getUserPrincipal().getName());
     }
 
     private static void addNullable(JsonObjectBuilder b, String name, Long value) {

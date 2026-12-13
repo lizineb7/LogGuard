@@ -224,13 +224,40 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
   }
   if (path === '/api/system/simulate-attack' && method === 'POST') {
     if (role !== 'ADMIN') return fail(res, 403, 'forbidden', 'This action needs the ADMIN role')
+    const scenario = (p.get('scenario') ?? 'BRUTE_FORCE').toUpperCase()
     const id = Math.max(...ALERTS.map((a) => a.id)) + 1
-    const a = alert(id, 'BRUTE_FORCE', 'HIGH', 'OPEN', 'Brute force from 192.0.2.44', '12 failed logins in 60 s', '192.0.2.44', 'root', 'auth-service', 12, 0.1, 0)
+    const octet = 10 + Math.floor(Math.random() * 240)
+    // the alert the real pipeline would raise, and the summary DevTools would answer
+    const made: Record<string, [MockAlert, string, string | null, number]> = {
+      BRUTE_FORCE: [
+        alert(id, 'BRUTE_FORCE', 'HIGH', 'OPEN', `Brute force from 192.0.2.${octet}`, '12 failed logins in 60 s', `192.0.2.${octet}`, 'root', 'auth-service', 12, 0.1, 0),
+        `12 wrong passwords for root sent from 192.0.2.${octet} (12 refused)`, `192.0.2.${octet}`, 12,
+      ],
+      CREDENTIAL_STUFFING: [
+        alert(id, 'BRUTE_FORCE', 'HIGH', 'OPEN', `Brute force from 203.0.113.${octet}`, '12 failed logins in 60 s', `203.0.113.${octet}`, 'ftp', 'auth-service', 12, 0.1, 0),
+        `12 different user names tried from 203.0.113.${octet} (12 refused)`, `203.0.113.${octet}`, 12,
+      ],
+      ACCOUNT_COMPROMISE: [
+        alert(id, 'SUSPICIOUS_LOGIN', 'CRITICAL', 'OPEN', `Suspicious login of admin from 198.51.100.${octet}`, '4 failed logins then a success', `198.51.100.${octet}`, 'admin', 'auth-service', 5, 0.1, 0),
+        `4 wrong passwords for admin from 198.51.100.${octet}, then the right password: logged in`, `198.51.100.${octet}`, 5,
+      ],
+      ERROR_BURST: [
+        alert(id, 'ERROR_BURST', 'MEDIUM', 'OPEN', 'Error burst on api-service', '21 errors in 30 s', null, null, 'api-service', 21, 0.1, 0),
+        'Error incident on api-service for 30 s: 30 orders sent, 21 failed', null, 30,
+      ],
+      LATENCY_SPIKE: [
+        alert(id, 'LATENCY_SPIKE', 'MEDIUM', 'OPEN', 'Latency spike on api-service (avg 1420 ms)', 'avg 1,420 ms', null, null, 'api-service', 20, 0.1, 0),
+        'Slowness incident on api-service for 90 s: 20 orders sent (answered in about 2 s)', null, 20,
+      ],
+    }
+    const pick = made[scenario]
+    if (!pick) return fail(res, 400, 'bad_request', `Unknown scenario '${scenario}'`)
+    const [a, summary, ip, requests] = pick
     setTimeout(() => {
       ALERTS.unshift(a)
       broadcast(JSON.stringify({ type: 'ALERT_CREATED', alert: a }))
     }, 1500)
-    return send(res, 200, { ip: '192.0.2.44', user: 'root', attempts: 12, refused: 12 })
+    return send(res, 200, { scenario, rule: a.rule, ip, requests, summary })
   }
 
   if (path === '/api/logs/search') {
