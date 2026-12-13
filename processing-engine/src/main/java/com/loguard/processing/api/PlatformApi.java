@@ -25,11 +25,10 @@ public class PlatformApi extends Application {
                 RuleResource.class,          // B: /api/rules
                 UserResource.class,          // B: /api/users
                 LogSearchResource.class,     // A: /api/logs/search
-                StatsResource.class,         // A: /api/stats/summary
-                ReportResource.class,        // /api/reports/summary.pdf
-                ReportExceptionMapper.class,
                 StatsResource.class,         // A: /api/stats/summary, /api/stats/timeseries
                 SystemResource.class,        // B: /api/system/health, /api/system/simulate-attack
-                ApiExceptionMapper.class);
+                ReportResource.class,        // B: /api/reports/summary.pdf
+                ApiExceptionMapper.class,
+                ReportExceptionMapper.class);
     }
 }
