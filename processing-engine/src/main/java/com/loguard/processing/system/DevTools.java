@@ -1,9 +1,13 @@
 package com.loguard.processing.system;
 
 import com.loguard.common.Env;
+import com.loguard.processing.alert.AlertBlock;
+import com.loguard.processing.alert.AlertService;
 import com.loguard.processing.api.ApiException;
+import com.loguard.processing.entity.RuleType;
 import jakarta.annotation.security.RolesAllowed;
 import jakarta.ejb.Stateless;
+import jakarta.inject.Inject;
 
 import java.io.IOException;
 import java.net.URI;
@@ -13,6 +17,9 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -32,6 +39,11 @@ import java.util.stream.Collectors;
  * (192.0.2.x, 198.51.100.x, 203.0.113.x: never real hosts), sent in X-Forwarded-For.
  *
  * Switched off unless LOGUARD_DEV_TOOLS=true (docker-compose sets it for the demo); then the button is hidden.
+ *
+ * ERROR_BURST and LATENCY_SPIKE count per service, so their alert key is always "api-service". While an alert for
+ * that key is still OPEN, a new attack is added to it (de-duplication: its event count goes up) instead of creating a
+ * new alert; after a creation, the rule's cooldown also blocks new ones for a while. The result says so
+ * (alertNote, existingAlertId), otherwise the user sees no new alert and does not know why.
  */
 @Stateless
 @RolesAllowed("ADMIN")
@@ -43,6 +55,8 @@ public class DevTools {
     static final int COMPROMISE_FAILURES = 4;
     static final int BURST_REQUESTS = 30;
     static final int SLOW_REQUESTS = 20;
+    static final String API_SERVICE = "api-service";
+    private static final DateTimeFormatter CLOCK = DateTimeFormatter.ofPattern("HH:mm:ss").withZone(ZoneOffset.UTC);
     static final List<String> STUFFING_USERS =
             List.of("root", "admin", "test", "guest", "oracle", "support", "info", "demo", "operator", "backup", "postgres", "ftp");
 
@@ -84,8 +98,35 @@ public class DevTools {
         }
     }
 
-    /** What was done: shown next to the button ("summary") and logged. */
-    public record Simulation(String scenario, String rule, String ip, int requests, String summary) {
+    @Inject
+    AlertService alerts;
+
+    /**
+     * What was done: shown next to the button ("summary") and logged.
+     * alertNote / existingAlertId: set when no NEW alert will appear because of an existing one (else null).
+     */
+    public record Simulation(String scenario, String rule, String ip, int requests, String summary,
+                             String alertNote, Long existingAlertId) {
+
+        Simulation(String scenario, String rule, String ip, int requests, String summary) {
+            this(scenario, rule, ip, requests, summary, null, null);
+        }
+
+        Simulation with(AlertBlock block, String ruleLabel, String key) {
+            return block == null ? this
+                    : new Simulation(scenario, rule, ip, requests, summary, note(block, ruleLabel, key), block.alertId());
+        }
+    }
+
+    /** The sentence shown under the summary when an existing alert blocks a new one. */
+    static String note(AlertBlock block, String ruleLabel, String key) {
+        return switch (block.reason()) {
+            case OPEN -> "No new alert: " + ruleLabel + " alert #" + block.alertId() + " for " + key
+                    + " is still OPEN, so this attack is added to it (its event count goes up)."
+                    + " Resolve it to get a new alert next time.";
+            case COOLDOWN -> "No new alert: the last " + ruleLabel + " alert for " + key + " (#" + block.alertId()
+                    + ") is in its cooldown until " + CLOCK.format(block.cooldownEnd()) + " UTC. Try again after that.";
+        };
     }
 
     public static boolean isEnabled() {
@@ -103,10 +144,18 @@ public class DevTools {
             case BRUTE_FORCE -> bruteForce(http);
             case CREDENTIAL_STUFFING -> credentialStuffing(http);
             case ACCOUNT_COMPROMISE -> accountCompromise(http);
-            case ERROR_BURST -> errorBurst(http);
-            case LATENCY_SPIKE -> latencySpike(http);
+            // checked BEFORE the requests: afterwards the alert this attack creates would look like an old one
+            case ERROR_BURST -> {
+                AlertBlock block = blockFor(RuleType.ERROR_BURST);
+                yield errorBurst(http).with(block, "Error burst", API_SERVICE);
+            }
+            case LATENCY_SPIKE -> {
+                AlertBlock block = blockFor(RuleType.LATENCY_SPIKE);
+                yield latencySpike(http).with(block, "Latency spike", API_SERVICE);
+            }
         };
-        LOG.info("Simulated " + scenario + " started by " + caller + ": " + result.summary());
+        LOG.info("Simulated " + scenario + " started by " + caller + ": " + result.summary()
+                + (result.alertNote() != null ? " / " + result.alertNote() : ""));
         return result;
     }
 
@@ -179,6 +228,11 @@ public class DevTools {
         return new Simulation(Scenario.LATENCY_SPIKE.name(), Scenario.LATENCY_SPIKE.rule(), null, SLOW_REQUESTS,
                 "Slowness incident on api-service for 90 s: " + SLOW_REQUESTS + " orders sent (answered in about "
                         + seconds + " s)");
+    }
+
+    /** The alert that will absorb this attack on api-service, or null if a new alert can be created. */
+    private AlertBlock blockFor(RuleType type) {
+        return alerts.blockingAlert(type, API_SERVICE, Instant.now()).orElse(null);
     }
 
     // ---------------------------------------------------------------- HTTP helpers

@@ -253,6 +253,16 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
     const pick = made[scenario]
     if (!pick) return fail(res, 400, 'bad_request', `Unknown scenario '${scenario}'`)
     const [a, summary, ip, requests] = pick
+    // like the server: an OPEN alert of the same rule for api-service absorbs the attack (de-duplication)
+    const absorbing = a.service === 'api-service' ? ALERTS.find((x) => x.rule === a.rule && x.service === 'api-service' && x.status === 'OPEN') : undefined
+    if (absorbing) {
+      absorbing.eventCount = Number(absorbing.eventCount) + Number(a.eventCount)
+      const label = a.rule === 'ERROR_BURST' ? 'Error burst' : 'Latency spike'
+      return send(res, 200, {
+        scenario, rule: a.rule, ip, requests, summary, existingAlertId: absorbing.id,
+        alertNote: `No new alert: ${label} alert #${absorbing.id} for api-service is still OPEN, so this attack is added to it (its event count goes up). Resolve it to get a new alert next time.`,
+      })
+    }
     setTimeout(() => {
       ALERTS.unshift(a)
       broadcast(JSON.stringify({ type: 'ALERT_CREATED', alert: a }))

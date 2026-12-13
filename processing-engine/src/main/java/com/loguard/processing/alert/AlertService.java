@@ -4,6 +4,7 @@ import com.loguard.processing.api.ApiException;
 import com.loguard.processing.entity.Alert;
 import com.loguard.processing.entity.AlertStatus;
 import com.loguard.processing.entity.Rule;
+import com.loguard.processing.entity.RuleType;
 import com.loguard.processing.entity.Severity;
 import com.loguard.processing.rules.AlertCandidate;
 import jakarta.annotation.security.PermitAll;
@@ -254,6 +255,39 @@ public class AlertService {
             throw ApiException.notFound("No alert with id " + id);
         }
         return alert;
+    }
+
+    /**
+     * Why the next firing of a rule for this key would NOT create a new alert, or empty if it would.
+     * Used by the "Simulate attack" menu, whose ERROR_BURST and LATENCY_SPIKE attacks always use the same key
+     * (the service name): without this the user sees no new alert and does not know why.
+     * <ul>
+     *   <li>an OPEN alert exists for the rule and key: the firing is added to it (de-duplication);</li>
+     *   <li>otherwise, the newest alert for the key was created less than the rule's cooldown ago.</li>
+     * </ul>
+     * The cooldown is computed from createdAt, like RuleEngine does (it remembers the time of the last creation).
+     */
+    @RolesAllowed("ADMIN")
+    public Optional<AlertBlock> blockingAlert(RuleType type, String key, Instant now) {
+        String query = "select a from Alert a join fetch a.rule where a.rule.type = :type and a.alertKey = :key";
+        List<Alert> open = em.createQuery(query + " and a.status = :open order by a.createdAt desc", Alert.class)
+                .setParameter("type", type)
+                .setParameter("key", key)
+                .setParameter("open", AlertStatus.OPEN)
+                .setMaxResults(1)
+                .getResultList();
+        List<Alert> newest = open.isEmpty()
+                ? em.createQuery(query + " order by a.createdAt desc", Alert.class)
+                        .setParameter("type", type)
+                        .setParameter("key", key)
+                        .setMaxResults(1)
+                        .getResultList()
+                : open;
+        if (newest.isEmpty()) {
+            return Optional.empty();
+        }
+        Alert a = newest.get(0);
+        return AlertBlock.of(a.getId(), a.getStatus(), a.getCreatedAt(), a.getRule().getCooldownSeconds(), now);
     }
 
     private Alert findOpen(Rule rule, String key) {

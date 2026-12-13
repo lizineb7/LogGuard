@@ -1,10 +1,14 @@
 package com.loguard.processing.system;
 
+import com.loguard.processing.alert.AlertBlock;
 import com.loguard.processing.api.ApiException;
 import com.loguard.processing.system.DevTools.Scenario;
 import org.junit.jupiter.api.Test;
 
+import java.time.Instant;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -42,5 +46,29 @@ class DevToolsScenarioTest {
         assertEquals(DevTools.STUFFING_USERS.size(), DevTools.STUFFING_USERS.stream().distinct().count());
         assertTrue(DevTools.STUFFING_USERS.size() >= 5);
         assertTrue(DevTools.COMPROMISE_FAILURES < 5, "must stay under BRUTE_FORCE so only SUSPICIOUS_LOGIN fires");
+    }
+
+    @Test
+    void anOpenAlertIsExplainedWithItsId() {
+        DevTools.Simulation base = new DevTools.Simulation("ERROR_BURST", "ERROR_BURST", null, 30, "30 orders sent");
+        DevTools.Simulation r = base.with(new AlertBlock(9, AlertBlock.Reason.OPEN, null), "Error burst", "api-service");
+        assertEquals(9L, r.existingAlertId());
+        assertTrue(r.alertNote().contains("#9") && r.alertNote().contains("OPEN"), r.alertNote());
+        assertEquals("30 orders sent", r.summary());
+    }
+
+    @Test
+    void aCooldownGivesTheTimeANewAlertIsPossible() {
+        AlertBlock block = new AlertBlock(12, AlertBlock.Reason.COOLDOWN, Instant.parse("2026-12-13T02:03:00Z"));
+        String note = DevTools.note(block, "Latency spike", "api-service");
+        assertTrue(note.contains("02:03:00 UTC"), note);
+    }
+
+    @Test
+    void noBlockingAlertMeansNoNote() {
+        DevTools.Simulation r = new DevTools.Simulation("LATENCY_SPIKE", "LATENCY_SPIKE", null, 20, "x")
+                .with(null, "Latency spike", "api-service");
+        assertNull(r.alertNote());
+        assertNull(r.existingAlertId());
     }
 }

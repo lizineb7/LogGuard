@@ -28,4 +28,10 @@ export interface SimulationResult {
   ip: string | null
   requests: number
   summary: string
+  /**
+   * Set when no NEW alert will appear: an OPEN alert for the same rule and key absorbs the attack
+   * (de-duplication), or the rule's cooldown is running. ERROR_BURST / LATENCY_SPIKE use one key per service.
+   */
+  alertNote?: string | null
+  existingAlertId?: number | null
 }

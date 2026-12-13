@@ -1,5 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
+import { Link } from 'react-router'
 import { useHealth, useRules, useSimulateAttack } from '../hooks/queries'
 import { useCurrentUser } from '../hooks/useAuth'
 import { useServiceFilter } from '../hooks/useServiceFilter'
@@ -11,6 +12,14 @@ import { SeverityPill } from './Pills'
 import { SegmentedControl } from './SegmentedControl'
 
 type ServiceOption = 'ALL' | ServiceName
+
+/** The text next to the Simulate attack button after a run. */
+interface SimulationNote {
+  text: string
+  /** why no new alert will appear (open alert or cooldown), with the alert to open */
+  warning?: string
+  alertId?: number
+}
 
 /** Second row: the global service filter on the left; Simulate attack, time window and Refresh on the right. */
 export function Toolbar() {
@@ -47,8 +56,9 @@ export function Toolbar() {
 function SimulateAttack() {
   const simulate = useSimulateAttack()
   const rules = useRules()
+  const qc = useQueryClient()
   const [open, setOpen] = useState(false)
-  const [note, setNote] = useState<string | null>(null)
+  const [note, setNote] = useState<SimulationNote | null>(null)
   const rootRef = useRef<HTMLSpanElement>(null)
   const triggerRef = useRef<HTMLButtonElement>(null)
   const itemsRef = useRef<(HTMLButtonElement | null)[]>([])
@@ -69,7 +79,8 @@ function SimulateAttack() {
 
   useEffect(() => {
     if (!note) return
-    const t = setTimeout(() => setNote(null), 8000)
+    // a warning has a link to follow: leave it longer
+    const t = setTimeout(() => setNote(null), note.warning ? 20000 : 8000)
     return () => clearTimeout(t)
   }, [note])
 
@@ -98,8 +109,18 @@ function SimulateAttack() {
     setOpen(false)
     setNote(null)
     simulate.mutate(scenario.name, {
-      onSuccess: (r) => setNote(r.summary),
-      onError: (e) => setNote(errorMessage(e)),
+      onSuccess: (r) => {
+        setNote({ text: r.summary, warning: r.alertNote ?? undefined, alertId: r.existingAlertId ?? undefined })
+        // an existing alert was updated (event count, last seen): no toast for that, so reload the lists a bit
+        // later, once the logs went through the pipeline
+        if (r.existingAlertId != null) {
+          setTimeout(() => {
+            qc.invalidateQueries({ queryKey: ['alerts'] })
+            qc.invalidateQueries({ queryKey: ['alert', r.existingAlertId] })
+          }, 4000)
+        }
+      },
+      onError: (e) => setNote({ text: errorMessage(e) }),
     })
   }
 
@@ -116,8 +137,21 @@ function SimulateAttack() {
   return (
     <span ref={rootRef} className="relative flex items-center gap-2">
       {note && (
-        <span role="status" className="max-w-[360px] text-right text-[12px] text-muted">
-          {note}
+        <span role="status" className="flex max-w-[380px] flex-col items-end gap-1 text-right text-[12px] text-muted">
+          <span>{note.text}</span>
+          {note.warning && (
+            <span className="rounded-[6px] bg-warn-bg px-2 py-1 text-warn-fg">
+              {note.warning}
+              {note.alertId != null && (
+                <>
+                  {' '}
+                  <Link to={`/alerts/${note.alertId}`} className="font-semibold whitespace-nowrap underline hover:text-ink">
+                    Open alert #{note.alertId}
+                  </Link>
+                </>
+              )}
+            </span>
+          )}
         </span>
       )}
       <button
