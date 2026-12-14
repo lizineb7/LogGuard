@@ -61,6 +61,10 @@ public class LoginServlet extends HttpServlet {
         } else if (status == HttpServletResponse.SC_UNAUTHORIZED) {
             resp.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
             showForm(req, resp, "Wrong user name or password.");
+        } else if (status == HttpServletResponse.SC_FORBIDDEN) {
+            // the security team blocked this visitor's IP (auth-service BlockFilter)
+            resp.setStatus(HttpServletResponse.SC_FORBIDDEN);
+            showForm(req, resp, "Access from your network has been blocked. Please contact support.");
         } else {
             resp.setStatus(HttpServletResponse.SC_SERVICE_UNAVAILABLE);
             showForm(req, resp, "The login service is temporarily unavailable. Please try again.");

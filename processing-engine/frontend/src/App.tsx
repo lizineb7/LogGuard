@@ -2,6 +2,7 @@ import { Route, Routes } from 'react-router'
 import { AppLayout, RequireAdmin, RequireAuth } from './layout/AppLayout'
 import { AlertDetailPage } from './pages/AlertDetail'
 import { AlertsPage } from './pages/Alerts'
+import { BlockedIpsPage } from './pages/BlockedIps'
 import { LoginPage } from './pages/Login'
 import { LogSearchPage } from './pages/LogSearch'
 import { NotFoundPage } from './pages/NotFound'
@@ -24,6 +25,7 @@ export function App() {
           <Route path="alerts/:id" element={<AlertDetailPage />} />
           <Route path="logs" element={<LogSearchPage />} />
           <Route path="rules" element={<RulesPage />} />
+          <Route path="blocked-ips" element={<BlockedIpsPage />} />
           <Route element={<RequireAdmin />}>
             <Route path="users" element={<UsersPage />} />
           </Route>

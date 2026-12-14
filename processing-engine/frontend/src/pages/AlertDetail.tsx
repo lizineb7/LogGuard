@@ -1,4 +1,5 @@
 import { Link, useParams } from 'react-router'
+import { BlockIpControl } from '../components/BlockIpControl'
 import { Button } from '../components/Button'
 import { LogTerminal } from '../components/LogTerminal'
 import { PageHeading } from '../components/PageHeading'
@@ -69,13 +70,16 @@ export function AlertDetailPage() {
                   {a.details && <span className="mt-1 block text-[13px] text-muted">{a.details}</span>}
                 </div>
               </div>
-              <div className="flex gap-2">
+              <div className="flex flex-col items-end gap-2.5">
+                <div className="flex gap-2">
                 {a.status !== 'RESOLVED' && (
                   <Button variant="secondary" onClick={() => setStatus.mutate({ id: a.id, status: 'RESOLVED' })}>
                     Resolve
                   </Button>
                 )}
                 {a.status === 'OPEN' && <Button onClick={() => setStatus.mutate({ id: a.id, status: 'ACKNOWLEDGED' })}>Acknowledge</Button>}
+                </div>
+                <BlockIpControl ip={a.sourceIp} alertId={a.id} />
               </div>
             </div>
             {setStatus.error && <InlineError error={setStatus.error} />}

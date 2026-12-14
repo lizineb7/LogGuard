@@ -20,6 +20,7 @@ const NAV: NavItem[] = [
   { to: '/alerts', label: 'Alerts', badge: true },
   { to: '/logs', label: 'Log Search' },
   { to: '/rules', label: 'Rules' },
+  { to: '/blocked-ips', label: 'Blocked IPs' },
   { to: '/users', label: 'Users', adminOnly: true },
 ]
 

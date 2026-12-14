@@ -42,6 +42,9 @@ function alert(id: number, rule: string, severity: string, status: string, title
   }
 }
 
+/** The block list of the mock (GET/POST/DELETE /api/blocked-ips). */
+const BLOCKED: { ip: string; reason: string | null; alertId: number | null; blockedBy: string; blockedAt: string }[] = []
+
 const ALERTS: MockAlert[] = [
   alert(12, 'SUSPICIOUS_LOGIN', 'CRITICAL', 'OPEN', 'Suspicious login of admin from 198.51.100.42', '4 failed logins then a success', '198.51.100.42', 'admin', 'auth-service', 5, 3, 2.6),
   alert(11, 'BRUTE_FORCE', 'HIGH', 'OPEN', 'Brute force from 203.0.113.66', '30 failed logins in 60 s', '203.0.113.66', 'admin', 'auth-service', 30, 7, 6),
@@ -72,6 +75,30 @@ const LOGS: Json[] = [
 
 const sessions = new Map<string, string>()
 const sockets = new Set<Duplex>()
+
+/** A one-page PDF with one line of text (the real report is built by the server with OpenPDF). */
+function samplePdf(text: string): Buffer {
+  const safe = text.replace(/[()\\]/g, '') // ( ) and \ are special inside a PDF string
+  const stream = `BT /F1 14 Tf 60 780 Td (${safe}) Tj ET`
+  const objects = [
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>',
+    `<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`,
+    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
+  ]
+  let out = '%PDF-1.4\n'
+  const offsets: number[] = []
+  objects.forEach((body, i) => {
+    offsets.push(out.length)
+    out += `${i + 1} 0 obj\n${body}\nendobj\n`
+  })
+  const xref = out.length
+  out += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`
+  out += offsets.map((o) => `${String(o).padStart(10, '0')} 00000 n \n`).join('')
+  out += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`
+  return Buffer.from(out, 'latin1')
+}
 
 function send(res: ServerResponse, status: number, body?: unknown): void {
   res.statusCode = status
@@ -222,6 +249,17 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
       notifyEmail: 'soc@loguard.local', devTools: true, generatedAt: now().toISOString(),
     })
   }
+  if (path === '/api/reports/summary.pdf' && method === 'GET') {
+    // ?fail=1 shows the error path of the button (like the server when Elasticsearch is down)
+    if (p.get('fail')) return fail(res, 503, 'search_unavailable', 'Log search is not available right now, please try again in a moment')
+    const pdf = samplePdf(`LogGuard mock report - ${new Date().toISOString().slice(0, 19)} UTC - ${ALERTS.length} alerts`)
+    res.statusCode = 200
+    res.setHeader('Content-Type', 'application/pdf')
+    res.setHeader('Content-Disposition', `attachment; filename="loguard-report-${new Date().toISOString().slice(0, 10)}.pdf"`)
+    res.end(pdf)
+    return
+  }
+
   if (path === '/api/system/simulate-attack' && method === 'POST') {
     if (role !== 'ADMIN') return fail(res, 403, 'forbidden', 'This action needs the ADMIN role')
     const scenario = (p.get('scenario') ?? 'BRUTE_FORCE').toUpperCase()
@@ -286,6 +324,30 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
     if (!rule) return fail(res, 404, 'not_found', 'No such rule')
     Object.assign(rule, await readBody(req))
     return send(res, 200, rulesView().find((r) => r.id === rule.id))
+  }
+
+  // the block list (feature "Block this IP"): same rules as BlockedIpService
+  if (path === '/api/blocked-ips' && method === 'GET') return send(res, 200, BLOCKED)
+  if (path === '/api/blocked-ips' && method === 'POST') {
+    const body = await readBody(req)
+    const ip = String(body.ip ?? '').trim()
+    if (!/^(\d{1,3}\.){3}\d{1,3}$/.test(ip) && !ip.includes(':')) return fail(res, 400, 'bad_request', `'${ip}' is not an IP address`)
+    if (ip.startsWith('127.') || ip === '0.0.0.0' || ip === '::1') return fail(res, 400, 'bad_request', `${ip} is a local address and cannot be blocked`)
+    if (BLOCKED.some((b) => b.ip === ip)) return fail(res, 409, 'conflict', `${ip} is already blocked`)
+    const alertId = typeof body.alertId === 'number' ? body.alertId : null
+    const alert = ALERTS.find((a) => a.id === alertId)
+    const reason = String(body.reason ?? '').trim() || (alert ? `Alert #${alert.id}: ${alert.title}` : null)
+    const entry = { ip, reason, alertId, blockedBy: me, blockedAt: new Date().toISOString() }
+    BLOCKED.unshift(entry)
+    return send(res, 201, { entry, enforced: true, message: 'Applied now: auth-service refuses blocked IPs with HTTP 403.' })
+  }
+  const unblockMatch = /^\/api\/blocked-ips\/(.+)$/.exec(path)
+  if (unblockMatch && method === 'DELETE') {
+    const ip = decodeURIComponent(unblockMatch[1])
+    const i = BLOCKED.findIndex((b) => b.ip === ip)
+    if (i < 0) return fail(res, 404, 'not_found', `${ip} is not blocked`)
+    BLOCKED.splice(i, 1)
+    return send(res, 200, { ip, enforced: true, message: `${ip} can reach the services again.` })
   }
 
   if (path.startsWith('/api/users')) {
