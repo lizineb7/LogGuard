@@ -165,3 +165,27 @@ export interface LiveAlertMessage {
 
 export const SERVICES = ['auth-service', 'web-service', 'api-service'] as const
 export type ServiceName = (typeof SERVICES)[number]
+
+/** GET /api/blocked-ips: an IP that auth-service refuses with HTTP 403. */
+export interface BlockedIp {
+  ip: string
+  reason: string | null
+  /** the alert it was blocked from, if any */
+  alertId: number | null
+  blockedBy: string
+  blockedAt: string
+}
+
+/** POST /api/blocked-ips. enforced = auth-service already applies it (else it is retried every 20 s). */
+export interface BlockResult {
+  entry: BlockedIp
+  enforced: boolean
+  message: string
+}
+
+/** DELETE /api/blocked-ips/{ip} */
+export interface UnblockResult {
+  ip: string
+  enforced: boolean
+  message: string
+}

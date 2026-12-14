@@ -28,6 +28,7 @@ public class PlatformApi extends Application {
                 StatsResource.class,         // A: /api/stats/summary, /api/stats/timeseries
                 SystemResource.class,        // B: /api/system/health, /api/system/simulate-attack
                 ReportResource.class,        // B: /api/reports/summary.pdf
+                BlockedIpResource.class,     // A: /api/blocked-ips
                 ApiExceptionMapper.class,
                 ReportExceptionMapper.class);
     }

@@ -42,6 +42,9 @@ function alert(id: number, rule: string, severity: string, status: string, title
   }
 }
 
+/** The block list of the mock (GET/POST/DELETE /api/blocked-ips). */
+const BLOCKED: { ip: string; reason: string | null; alertId: number | null; blockedBy: string; blockedAt: string }[] = []
+
 const ALERTS: MockAlert[] = [
   alert(12, 'SUSPICIOUS_LOGIN', 'CRITICAL', 'OPEN', 'Suspicious login of admin from 198.51.100.42', '4 failed logins then a success', '198.51.100.42', 'admin', 'auth-service', 5, 3, 2.6),
   alert(11, 'BRUTE_FORCE', 'HIGH', 'OPEN', 'Brute force from 203.0.113.66', '30 failed logins in 60 s', '203.0.113.66', 'admin', 'auth-service', 30, 7, 6),
@@ -321,6 +324,30 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
     if (!rule) return fail(res, 404, 'not_found', 'No such rule')
     Object.assign(rule, await readBody(req))
     return send(res, 200, rulesView().find((r) => r.id === rule.id))
+  }
+
+  // the block list (feature "Block this IP"): same rules as BlockedIpService
+  if (path === '/api/blocked-ips' && method === 'GET') return send(res, 200, BLOCKED)
+  if (path === '/api/blocked-ips' && method === 'POST') {
+    const body = await readBody(req)
+    const ip = String(body.ip ?? '').trim()
+    if (!/^(\d{1,3}\.){3}\d{1,3}$/.test(ip) && !ip.includes(':')) return fail(res, 400, 'bad_request', `'${ip}' is not an IP address`)
+    if (ip.startsWith('127.') || ip === '0.0.0.0' || ip === '::1') return fail(res, 400, 'bad_request', `${ip} is a local address and cannot be blocked`)
+    if (BLOCKED.some((b) => b.ip === ip)) return fail(res, 409, 'conflict', `${ip} is already blocked`)
+    const alertId = typeof body.alertId === 'number' ? body.alertId : null
+    const alert = ALERTS.find((a) => a.id === alertId)
+    const reason = String(body.reason ?? '').trim() || (alert ? `Alert #${alert.id}: ${alert.title}` : null)
+    const entry = { ip, reason, alertId, blockedBy: me, blockedAt: new Date().toISOString() }
+    BLOCKED.unshift(entry)
+    return send(res, 201, { entry, enforced: true, message: 'Applied now: auth-service refuses blocked IPs with HTTP 403.' })
+  }
+  const unblockMatch = /^\/api\/blocked-ips\/(.+)$/.exec(path)
+  if (unblockMatch && method === 'DELETE') {
+    const ip = decodeURIComponent(unblockMatch[1])
+    const i = BLOCKED.findIndex((b) => b.ip === ip)
+    if (i < 0) return fail(res, 404, 'not_found', `${ip} is not blocked`)
+    BLOCKED.splice(i, 1)
+    return send(res, 200, { ip, enforced: true, message: `${ip} can reach the services again.` })
   }
 
   if (path.startsWith('/api/users')) {

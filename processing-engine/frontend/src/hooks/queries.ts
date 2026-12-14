@@ -3,6 +3,9 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, downloadFile, qs } from '../lib/api'
 import type {
+  BlockedIp,
+  BlockResult,
+  UnblockResult,
   Alert,
   AlertCounts,
   AlertDetail,
@@ -193,5 +196,33 @@ export function useSimulateAttack() {
 export function useDownloadReport() {
   return useMutation({
     mutationFn: () => downloadFile('/api/reports/summary.pdf', 'loguard-report.pdf'),
+  })
+}
+
+// ------------------------------------------------------------------ IP block list
+
+export function useBlockedIps() {
+  return useQuery({ queryKey: ['blockedIps'], queryFn: () => api.get<BlockedIp[]>('/api/blocked-ips'), staleTime: 10_000 })
+}
+
+/** The blocked IPs as a set, for "is this source blocked?" (empty while loading or on error). */
+export function useBlockedSet(): Set<string> {
+  const blocked = useBlockedIps()
+  return new Set(blocked.data?.map((b) => b.ip) ?? [])
+}
+
+export function useBlockIp() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (b: { ip: string; reason?: string; alertId?: number }) => api.post<BlockResult>('/api/blocked-ips', b),
+    onSettled: () => qc.invalidateQueries({ queryKey: ['blockedIps'] }), // also after a 409 (already blocked)
+  })
+}
+
+export function useUnblockIp() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (ip: string) => api.del<UnblockResult>(`/api/blocked-ips/${encodeURIComponent(ip)}`),
+    onSettled: () => qc.invalidateQueries({ queryKey: ['blockedIps'] }),
   })
 }

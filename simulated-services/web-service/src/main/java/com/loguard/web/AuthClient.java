@@ -31,7 +31,7 @@ public class AuthClient {
 
     private final String baseUrl = Env.get("AUTH_SERVICE_URL", "http://auth-service:8080");
 
-    /** POST /api/login: 200 (ok), 401 (wrong password), 500 (auth-service failed) or UNAVAILABLE. */
+    /** POST /api/login: 200 (ok), 401 (wrong password), 403 (IP blocked), 500 (auth-service failed) or UNAVAILABLE. */
     public int login(String user, String password, String visitorIp) {
         return post("/api/login", new Form().param("user", user).param("password", password), visitorIp);
     }

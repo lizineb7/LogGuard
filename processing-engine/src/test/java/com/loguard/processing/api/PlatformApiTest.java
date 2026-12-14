@@ -20,7 +20,8 @@ class PlatformApiTest {
         Set<Class<?>> classes = assertDoesNotThrow(() -> new PlatformApi().getClasses());
         for (Class<?> c : new Class<?>[]{AuthResource.class, AlertResource.class, RuleResource.class,
                 UserResource.class, LogSearchResource.class, StatsResource.class, SystemResource.class,
-                ReportResource.class, ApiExceptionMapper.class, ReportExceptionMapper.class}) {
+                ReportResource.class, BlockedIpResource.class, ApiExceptionMapper.class,
+                ReportExceptionMapper.class}) {
             assertTrue(classes.contains(c), c.getSimpleName() + " is not registered");
         }
     }
