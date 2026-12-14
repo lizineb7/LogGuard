@@ -14,6 +14,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.logging.Level;
@@ -29,6 +30,7 @@ public class ReportService {
 
     static final String LOG_INDEX = "logs-*";
     static final int MAX_ALERT_ROWS = 200;
+    static final int MAX_OPEN_ROWS = 500;
     static final int INCIDENT_COUNT = 5;
     static final int INCIDENT_LOG_LINES = 5;
 
@@ -50,7 +52,11 @@ public class ReportService {
         ReportQueries.applyStats(esSearch(ReportQueries.statsBody(p.from(), p.to())), d);
 
         collectAlertCounts(d, p);
+        collectAlertTimes(d, p);
         collectAlertRows(d, p);
+        collectStillOpen(d, p);
+        linkIpsToAlerts(d, p);
+        collectBlockedIps(d);
         collectIncidents(d, p);
         return d;
     }
@@ -77,36 +83,40 @@ public class ReportService {
         for (ReportData.Count c : d.bySeverity) {         // first non-zero, CRITICAL downwards
             if (c.count() > 0) {
                 d.highestSeverity = c.key();
+                d.highestSeverityCount = c.count();
                 break;
             }
+        }
+        if (d.highestSeverity != null && openIncluded(p)) {
+            TypedQuery<Long> q = em.createQuery(filtered("select count(a) from Alert a", p)
+                    + " and a.severity = :hs and a.status = :open", Long.class);
+            bind(q, p);
+            q.setParameter("hs", Severity.valueOf(d.highestSeverity));
+            q.setParameter("open", AlertStatus.OPEN);
+            d.highestSeverityOpen = q.getSingleResult();
         }
     }
 
     /** "select <expr>, count(a) from ... group by <expr>" with the report's period and filters. */
     private Map<String, Long> countBy(String expr, String from, ReportParams p) {
-        StringBuilder jpql = new StringBuilder("select ").append(expr).append(", count(a) from ").append(from)
-                .append(" where a.createdAt >= :from and a.createdAt < :to");
-        if (p.severity() != null) {
-            jpql.append(" and a.severity = :sev");
-        }
-        if (p.status() != null) {
-            jpql.append(" and a.status = :st");
-        }
-        jpql.append(" group by ").append(expr);
-        TypedQuery<Object[]> q = em.createQuery(jpql.toString(), Object[].class);
-        q.setParameter("from", p.from());
-        q.setParameter("to", p.to());
-        if (p.severity() != null) {
-            q.setParameter("sev", p.severity());
-        }
-        if (p.status() != null) {
-            q.setParameter("st", p.status());
-        }
+        TypedQuery<Object[]> q = em.createQuery(
+                filtered("select " + expr + ", count(a) from " + from, p) + " group by " + expr, Object[].class);
+        bind(q, p);
         Map<String, Long> out = new HashMap<>();
         for (Object[] row : q.getResultList()) {
             out.put(((Enum<?>) row[0]).name(), ((Number) row[1]).longValue());
         }
         return out;
+    }
+
+    /** Creation time and severity of every alert, for the "alerts per hour" chart. */
+    private void collectAlertTimes(ReportData d, ReportParams p) {
+        TypedQuery<Object[]> q = em.createQuery(
+                filtered("select a.createdAt, a.severity from Alert a", p), Object[].class);
+        bind(q, p);
+        for (Object[] row : q.getResultList()) {
+            d.alertTimes.add(new ReportData.AlertPoint((Instant) row[0], ((Enum<?>) row[1]).name()));
+        }
     }
 
     private void collectAlertRows(ReportData d, ReportParams p) {
@@ -117,39 +127,95 @@ public class ReportService {
         }
     }
 
+    /** Every alert of the period that is still OPEN, for the "Needs attention" box. */
+    private void collectStillOpen(ReportData d, ReportParams p) {
+        if (!openIncluded(p)) {
+            return;
+        }
+        TypedQuery<Alert> q = em.createQuery(filtered("select a from Alert a join fetch a.rule", p)
+                + " and a.status = :open order by a.createdAt desc, a.id desc", Alert.class);
+        bind(q, p);
+        q.setParameter("open", AlertStatus.OPEN);
+        for (Alert a : q.setMaxResults(MAX_OPEN_ROWS).getResultList()) {
+            d.stillOpen.add(row(a));
+        }
+    }
+
+    /** The "Alert" column of the failed-login table: the newest alert of the period for each IP. */
+    private void linkIpsToAlerts(ReportData d, ReportParams p) {
+        if (d.topFailedIps.isEmpty()) {
+            return;
+        }
+        List<String> ips = d.topFailedIps.stream().map(ReportData.IpRow::ip).toList();
+        TypedQuery<Object[]> q = em.createQuery("select a.sourceIp, max(a.id) from Alert a"
+                + " where a.sourceIp in :ips and a.createdAt >= :from and a.createdAt < :to"
+                + " group by a.sourceIp", Object[].class);
+        q.setParameter("ips", ips);
+        q.setParameter("from", p.from());
+        q.setParameter("to", p.to());
+        Map<String, Long> newest = new HashMap<>();
+        for (Object[] row : q.getResultList()) {
+            newest.put((String) row[0], ((Number) row[1]).longValue());
+        }
+        List<ReportData.IpRow> linked = new ArrayList<>();
+        for (ReportData.IpRow r : d.topFailedIps) {
+            linked.add(new ReportData.IpRow(r.ip(), r.failed(), r.users(), newest.get(r.ip())));
+        }
+        d.topFailedIps = linked;
+    }
+
+    /** IPs on the block list ("Block this IP"), so "Needs attention" does not suggest blocking them again. */
+    private void collectBlockedIps(ReportData d) {
+        d.blockedIps = new HashSet<>(em.createQuery("select b.ip from BlockedIp b", String.class).getResultList());
+    }
+
     /** Newest first. onlySeverity = null means "any severity"; the status filter is always applied. */
     private TypedQuery<Alert> alertsQuery(ReportParams p, Severity onlySeverity) {
-        StringBuilder jpql = new StringBuilder(
-                "select a from Alert a join fetch a.rule where a.createdAt >= :from and a.createdAt < :to");
-        if (onlySeverity != null) {
+        ReportParams q0 = new ReportParams(p.from(), p.to(), onlySeverity, p.status());
+        TypedQuery<Alert> q = em.createQuery(filtered("select a from Alert a join fetch a.rule", q0)
+                + " order by a.createdAt desc, a.id desc", Alert.class);
+        bind(q, q0);
+        return q;
+    }
+
+    /** The query with the period and the filters of the report ("where ..." without order or group). */
+    private static String filtered(String select, ReportParams p) {
+        StringBuilder jpql = new StringBuilder(select).append(" where a.createdAt >= :from and a.createdAt < :to");
+        if (p.severity() != null) {
             jpql.append(" and a.severity = :sev");
         }
         if (p.status() != null) {
             jpql.append(" and a.status = :st");
         }
-        jpql.append(" order by a.createdAt desc, a.id desc");
-        TypedQuery<Alert> q = em.createQuery(jpql.toString(), Alert.class);
+        return jpql.toString();
+    }
+
+    private static void bind(TypedQuery<?> q, ReportParams p) {
         q.setParameter("from", p.from());
         q.setParameter("to", p.to());
-        if (onlySeverity != null) {
-            q.setParameter("sev", onlySeverity);
+        if (p.severity() != null) {
+            q.setParameter("sev", p.severity());
         }
         if (p.status() != null) {
             q.setParameter("st", p.status());
         }
-        return q;
     }
 
-    private static ReportData.AlertRow row(Alert a) {
+    /** False when the status filter keeps only ACKNOWLEDGED or RESOLVED alerts. */
+    private static boolean openIncluded(ReportParams p) {
+        return p.status() == null || p.status() == AlertStatus.OPEN;
+    }
+
+    static ReportData.AlertRow row(Alert a) {
         String source = a.getSourceIp() != null && !a.getSourceIp().isBlank() ? a.getSourceIp() : a.getService();
-        return new ReportData.AlertRow(a.getId(), a.getCreatedAt(), a.getRule().getType().name(),
-                a.getSeverity().name(), a.getStatus().name(), source, a.getEventCount(),
-                a.getTitle(), a.getAcknowledgedBy());
+        return new ReportData.AlertRow(a.getId(), a.getCreatedAt(), a.getLastSeen(), a.getRule().getType().name(),
+                a.getSeverity().name(), a.getStatus().name(), source, a.getUsername(), a.getEventCount(),
+                a.getTitle(), a.getAcknowledgedBy(), a.getAcknowledgedAt(), a.getResolvedAt());
     }
 
     // ------------------------------------------------------------ incident highlights
 
-    /** The 5 most severe alerts (newest first inside a severity), each with a few related log lines. */
+    /** The 5 most severe alerts (newest first inside a severity), each with the log lines that explain it. */
     private void collectIncidents(ReportData d, ReportParams p) {
         List<Severity> order = new ArrayList<>();
         if (p.severity() != null) {
@@ -177,17 +243,20 @@ public class ReportService {
                 start = end;
                 end = swap;
             }
-            d.incidents.add(new ReportData.Incident(row(a), start, end, relatedLogs(a, start, end)));
+            ReportQueries.IncidentLogs logs = relatedLogs(a, start, end);
+            d.incidents.add(new ReportData.Incident(row(a), start, end, logs.lines(), logs.total(), logs.users()));
         }
     }
 
     /** A failure here must not spoil the whole report: that incident just shows a note. */
-    private List<String> relatedLogs(Alert a, Instant start, Instant end) {
+    private ReportQueries.IncidentLogs relatedLogs(Alert a, Instant start, Instant end) {
+        String rule = a.getRule().getType().name();
         try {
-            String body = ReportQueries.incidentLogsBody(a.getSourceIp(), a.getService(), start, end, INCIDENT_LOG_LINES);
-            return ReportQueries.parseLogLines(esSearch(body));
+            String body = ReportQueries.incidentLogsBody(rule, a.getSourceIp(), a.getService(), start, end,
+                    INCIDENT_LOG_LINES);
+            return ReportQueries.parseIncidentLogs(rule, esSearch(body));
         } catch (ReportException e) {
-            return List.of("(related log lines are not available)");
+            return new ReportQueries.IncidentLogs(List.of("(related log lines are not available)"), 0, 0);
         }
     }
 

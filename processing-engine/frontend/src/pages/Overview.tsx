@@ -25,7 +25,6 @@ export function OverviewPage() {
     <>
       <PageHeading
         title="Platform overview"
-        subtitle="Live ingestion pipeline across WildFly, ActiveMQ Artemis, Elasticsearch, and the 4-rule SIEM engine."
         actions={
           <>
             <DownloadReportButton />
